@@ -20,7 +20,7 @@ The toolchain consists of:
 - the native toolchain, which runs inside Motor OS: rustc, rustfmt,
   clippy-driver, rust-analyzer, Clang, LLD, and the LLVM tools, with their
   launchers, headers, libraries, Rust sources, and configuration; Lorry, gix,
-  mdbg, Helix, sed, Lua, QuickJS, Javy/Wasmi, Wasmtime, and the documentation
+  mdbg, Helix, rlc, sed, Lua, QuickJS, Javy/Wasmi, Wasmtime, and the documentation
   site, plus the Linux-host imager.
 
 The build clones Motor OS alongside the compiler sources for the development
@@ -217,6 +217,10 @@ Rush launcher scripts provide the compiler commands in `/user/bin/dev`:
 | `/user/bin/dev/rust-analyzer` | `/user/lib/rust/bin/rust-analyzer` |
 
 Each launcher forwards its arguments. Rustc uses `cc` as its default linker.
+
+The archive also installs `/user/bin/dev/rlc` from
+[moturus/rlc](https://github.com/moturus/rlc). Run `rlc .` to count code,
+comment, and blank lines by language in the current directory.
 
 The supporting files are installed below. Header, Rust library, and source
 trees are listed as directories because their individual filenames depend

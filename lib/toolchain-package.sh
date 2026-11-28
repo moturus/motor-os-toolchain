@@ -72,7 +72,22 @@ toolchain_check_compiled_paths() (
 toolchain_validate_images() (
 	set -euo pipefail
 	local images="$1" path overlay
-	for overlay in llvm rustc rust-analyzer libc motor helix sed lua quickjs javy wasmtime; do
+	local overlays=(llvm rustc rust-analyzer libc)
+	local executables=(llvm/user/lib/llvm/bin/llvm rustc/user/lib/rust/bin/rustc
+		rustc/user/lib/rust/bin/rustfmt rustc/user/lib/rust/bin/clippy-driver
+		rust-analyzer/user/lib/rust/bin/rust-analyzer)
+	# Repackaging takes the compilers from a release and replaces its development
+	# tools. The finished archive must contain every current tool.
+	if [ "${2:-}" != --compiler-only ]; then
+		overlays+=(motor helix rlc sed lua quickjs javy wasmtime)
+		executables+=(motor/user/bin/dev/lorry motor/user/bin/dev/gix motor/user/bin/dev/mdbg
+			motor/user/lib/imager/imager helix/user/lib/helix/hx rlc/user/bin/dev/rlc
+			sed/user/bin/dev/sed lua/user/bin/dev/lua
+			quickjs/user/bin/dev/qjs quickjs/user/bin/dev/qjsc
+			javy/user/bin/dev/javy javy/user/bin/dev/wasmi
+			wasmtime/user/bin/dev/wasmtime wasmtime/user/bin/dev/wasmtime-rt)
+	fi
+	for overlay in "${overlays[@]}"; do
 		[ -d "$images/$overlay" ] || {
 			echo "toolchain: missing overlay: $overlay" >&2; exit 1;
 		}
@@ -90,15 +105,7 @@ toolchain_validate_images() (
 			echo "toolchain: obsolete image layout in $overlay" >&2; exit 1;
 		}
 	done
-	for path in llvm/user/lib/llvm/bin/llvm rustc/user/lib/rust/bin/rustc \
-		rustc/user/lib/rust/bin/rustfmt rustc/user/lib/rust/bin/clippy-driver \
-		rust-analyzer/user/lib/rust/bin/rust-analyzer \
-		motor/user/bin/dev/lorry motor/user/bin/dev/gix motor/user/bin/dev/mdbg \
-		motor/user/lib/imager/imager helix/user/lib/helix/hx \
-		sed/user/bin/dev/sed lua/user/bin/dev/lua \
-		quickjs/user/bin/dev/qjs quickjs/user/bin/dev/qjsc \
-		javy/user/bin/dev/javy javy/user/bin/dev/wasmi \
-		wasmtime/user/bin/dev/wasmtime wasmtime/user/bin/dev/wasmtime-rt; do
+	for path in "${executables[@]}"; do
 		[ -f "$images/$path" ] && [ -x "$images/$path" ] || {
 			echo "toolchain: missing executable: $path" >&2; exit 1;
 		}

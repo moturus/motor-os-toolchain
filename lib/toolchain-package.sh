@@ -127,10 +127,10 @@ toolchain_validate_images() (
 		quickjs/user/bin/dev/qjs quickjs/user/bin/dev/qjsc
 		javy/user/bin/dev/javy javy/user/bin/dev/wasmi
 		wasmtime/user/bin/dev/wasmtime wasmtime/user/bin/dev/wasmtime-rt)
-	# The Motor OS repackager also reads published archives that predate jj.
+	# The Motor OS repackager also reads releases that predate jj and packager.
 	case "${name%-dev}" in
 		''|x86_64-unknown-motor-1.99.1|x86_64-unknown-motor-1.99.1-[234]) ;;
-		*) overlays+=(jj) ;;
+		*) overlays+=(jj); executables+=(motor/user/bin/dev/packager) ;;
 	esac
 	[ ! -e "$images/jj" ] || executables+=(jj/user/bin/dev/jj)
 	for overlay in "${overlays[@]}"; do

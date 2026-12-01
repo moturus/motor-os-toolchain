@@ -124,10 +124,13 @@ TOOLCHAIN_KEEP_IDENTITY=(--keep-section=.comment)
 # Cargo finds the crate's configuration.
 toolchain_build_motor_programs() {
 	local build="$PROGRAM_BUILD" overlay="$TOOLCHAIN_IMAGES/motor"
-	toolchain_log "building Lorry, mdbg, and the Linux imager from Motor OS"
+	toolchain_log "building Lorry, packager, mdbg, and the Linux imager from Motor OS"
 	(cd "$MOTOR_SOURCE/src/bin/lorry" &&
 		CARGO_TARGET_X86_64_UNKNOWN_MOTOR_LINKER="$SYSROOT/bin/motor-clang" \
 		cargo build --locked --release --target "$TARGET" --target-dir "$build/lorry")
+	(cd "$MOTOR_SOURCE/src/bin/packager" &&
+		CARGO_TARGET_X86_64_UNKNOWN_MOTOR_LINKER="$SYSROOT/bin/motor-clang" \
+		cargo build --locked --release --target "$TARGET" --target-dir "$build/packager" --bin packager)
 	(cd "$MOTOR_SOURCE/src/sys/tools/mdbg" &&
 		cargo build --locked --release --target "$TARGET" --target-dir "$build/mdbg")
 	# Statically linked, so that the imager runs on other Linux hosts. Only
@@ -138,6 +141,8 @@ toolchain_build_motor_programs() {
 			-C target-feature=+crt-static -A linker-messages)
 	toolchain_install_program "$build/lorry/$TARGET/release/lorry" \
 		"$overlay/user/bin/dev/lorry" "${TOOLCHAIN_KEEP_IDENTITY[@]}"
+	toolchain_install_program "$build/packager/$TARGET/release/packager" \
+		"$overlay/user/bin/dev/packager" "${TOOLCHAIN_KEEP_IDENTITY[@]}"
 	toolchain_install_program "$build/mdbg/$TARGET/release/mdbg" \
 		"$overlay/user/bin/dev/mdbg" "${TOOLCHAIN_KEEP_IDENTITY[@]}"
 	"$HOST_LLVM_TOOLS/llvm-readelf" -p .comment "$overlay/user/bin/dev/lorry" |

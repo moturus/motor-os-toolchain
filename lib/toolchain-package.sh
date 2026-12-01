@@ -67,6 +67,28 @@ echo "installed $name in $prefix; rustup also knows it as x86_64-unknown-motor"
 EOF
 }
 
+# The rustup that the Linux installer links a toolchain into: the one on PATH,
+# or the one in Cargo's home.
+toolchain_require_rustup() {
+	local rustup_bin
+	rustup_bin="$(command -v rustup)" || rustup_bin="${CARGO_HOME:-$HOME/.cargo}/bin/rustup"
+	[ -f "$rustup_bin" ] && [ -x "$rustup_bin" ] || {
+		echo "toolchain: rustup is neither on PATH nor at $rustup_bin" >&2; return 1;
+	}
+}
+
+# Installs the Linux-host toolchain the way its user does: from the archive in
+# OUT, with the installer inside it. SCRATCH is a disposable directory.
+toolchain_install_linux_archive() (
+	set -euo pipefail
+	local out="$1" name="$2" scratch="$3" package="motor-toolchain-$2-x86_64-linux"
+	rm -rf "$scratch"
+	mkdir -p "$scratch"
+	tar --extract --zstd --file "$out/$package.tar.zst" -C "$scratch"
+	"$scratch/$package/install.sh"
+	rm -rf "$scratch"
+)
+
 toolchain_render_native_install() {
 	printf '#!/user/bin/rush\nname=%s\n' "$1" || return
 	cat "$(dirname "${BASH_SOURCE[0]}")/toolchain-native-install.sh"

@@ -17,7 +17,8 @@
 # Every run starts from nothing: it fetches the sources into build/, builds
 # everything there, writes the two archives and their checksums next to this
 # checkout, and removes build/. It runs no build script of Motor OS and writes
-# nothing into a Motor OS checkout.
+# nothing into a Motor OS checkout. --install then installs the Linux-host
+# toolchain from its archive, as its user would.
 
 set -euo pipefail
 
@@ -28,7 +29,7 @@ trap 'die "failed at line $LINENO"' ERR
 
 usage() {
 	cat << 'EOF'
-Usage: ./build-toolchain.sh [--provision] [--dev] [--motor-os PATH]
+Usage: ./build-toolchain.sh [--provision] [--dev] [--install] [--motor-os PATH]
 
 Build the Motor toolchain that versions.sh names, x86_64-unknown-motor-<Rust
 version>, and write next to this checkout (into its parent directory):
@@ -38,6 +39,9 @@ and a .sha256 checksum file for each.
 
   --provision  install missing host packages (with sudo) and rustup first
   --dev        name the toolchain <name>-dev: a local build, not a release
+  --install    install the Linux-host toolchain when it is built: unpack its
+               archive and run the install.sh inside, which links it into
+               rustup under its name and as x86_64-unknown-motor
   --motor-os PATH
                take Lorry, mdbg, the imager, and the documentation from the
                working tree of this Motor OS checkout instead of cloning; the
@@ -51,12 +55,14 @@ EOF
 parse_options() {
 	PROVISION=false
 	DEV=false
+	INSTALL=false
 	MOTOR_CHECKOUT=
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
 			-h|--help) usage; return 2 ;;
 			--provision) PROVISION=true; shift ;;
 			--dev) DEV=true; shift ;;
+			--install) INSTALL=true; shift ;;
 			--motor-os)
 				[ "$#" -ge 2 ] || die '--motor-os requires a checkout path'
 				MOTOR_CHECKOUT="$(realpath -e "$2")" || die "Motor OS checkout is missing: $2"
@@ -658,6 +664,10 @@ main() {
 	[ "$PROVISION" = false ] || provision_host
 	# The last stage writes the archives with GNU tar and zstd.
 	toolchain_require_gnu_tar
+	# The installer links the toolchain into rustup: a build that cannot
+	# install its result says so before it starts.
+	[ "$INSTALL" = false ] || toolchain_require_rustup ||
+		die '--install needs rustup: install it first, or add --provision'
 
 	if [ -e "$WORK" ]; then
 		log "removing previous build directory: $WORK"
@@ -690,6 +700,10 @@ main() {
 	toolchain_build_programs
 	log "stage 13/13: packaging the archives"
 	toolchain_package "$out" "$TOOLCHAIN_NAME" "$TOOLCHAIN_IMAGES" "$TOOLCHAIN_PREFIX"
+	if [ "$INSTALL" = true ]; then
+		log "installing the Linux-host toolchain from its archive"
+		toolchain_install_linux_archive "$out" "$TOOLCHAIN_NAME" "$WORK/install"
+	fi
 	log "removing temporary build directory: $WORK"
 	rm -rf "$WORK"
 	log "built $TOOLCHAIN_NAME in $out"

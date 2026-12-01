@@ -41,12 +41,19 @@ On Ubuntu 24.04 or 26.04:
 ```sh
 git clone https://github.com/moturus/motor-os-toolchain.git
 cd motor-os-toolchain
-./build-toolchain.sh --provision
+./build-toolchain.sh --provision --install
 ```
 
 `--provision` installs missing host packages with `sudo` (clang, cmake,
 ninja, meson, and the rest of `PACKAGES` in the script) and rustup, before
-anything is built; leave it out once the host is set up.
+anything is built; leave it out once the host is set up. The rustup it
+installs has no toolchain: `--provision` does not install the Motor toolchain.
+
+`--install` installs the Linux-host toolchain when the build is done, the way
+"The archives" below describes: it unpacks the archive it has just written
+and runs the `install.sh` inside, which links the toolchain into rustup. It
+needs rustup, and a build that cannot find it stops before it starts. Without
+`--install`, the build only writes the archives.
 
 Every run builds everything from nothing. It fetches the heads of the branches
 that `versions.sh` names (shallow clones of the Rust fork with the submodules
@@ -105,9 +112,10 @@ The examples below use release `x86_64-unknown-motor-1.99.1-4`; substitute
 the name of the release you built throughout. On Linux, extraction with
 GNU tar requires `zstd` on `PATH`.
 
-After the build above, start in the `motor-os-toolchain` checkout and change
-to its parent directory, where the build wrote the archives. Verify and
-install the Linux-host archive there:
+A build with `--install` has done the following already. To install by hand
+after a build without it, start in the `motor-os-toolchain` checkout and
+change to its parent directory, where the build wrote the archives. Verify
+and install the Linux-host archive there:
 
 ```sh
 cd ..

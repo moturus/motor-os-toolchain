@@ -2,7 +2,7 @@
 # The development programs of the native toolchain, built with the new
 # Linux-host toolchain and staged as overlays: Lorry, mdbg, the Linux imager,
 # the documentation site, and the configuration defaults from Motor OS; gix,
-# Helix, rlc, and sed from their repositories; Lua and QuickJS-NG from
+# jj, Helix, rlc, and sed from their repositories; Lua and QuickJS-NG from
 # upstream releases. Javy and Wasmtime are in toolchain-wasm.sh. ripgrep, tar,
 # and zstd are built here too: they are programs of the standard image, which
 # Motor OS takes from their overlays as it takes mlibc's configuration.
@@ -58,6 +58,20 @@ toolchain_fetch_quickjs() {
 		toolchain_die "QuickJS-NG v$MOTOR_QUICKJS_VERSION is not $MOTOR_QUICKJS_REVISION"
 }
 
+# Keep the source identity for jj's version string when the copy has no .git.
+toolchain_fetch_jj() {
+	local directory="$PROGRAM_SOURCES/jj"
+	if [ -n "${JJ_CHECKOUT:-}" ]; then
+		toolchain_log "copying the jj working tree from $JJ_CHECKOUT"
+		JJ_REV="$(git -C "$JJ_CHECKOUT" describe --always --abbrev=40 --dirty --match='')" || return
+		toolchain_snapshot_checkout "$JJ_CHECKOUT" "$directory"
+	else
+		toolchain_fetch_branch "$MOTOR_JJ_REPOSITORY" "$MOTOR_JJ_BRANCH" "$directory" ||
+			{ toolchain_die "cannot fetch the jj port. Use --jj PATH to build a local checkout."; return 1; }
+		JJ_REV="$(git -C "$directory" rev-parse HEAD)"
+	fi
+}
+
 # All sources of the development programs, fetched before the compilers are
 # built so that an unreachable one fails the build early.
 toolchain_fetch_program_sources() {
@@ -69,9 +83,24 @@ toolchain_fetch_program_sources() {
 		toolchain_fetch_branch "${!repository}" "${!branch}" \
 			"$PROGRAM_SOURCES/${name,,}" || return
 	done
+	toolchain_fetch_jj || return
+	toolchain_check_gitoxide || return
 	toolchain_fetch_lua || return
 	toolchain_fetch_quickjs || return
 	toolchain_fetch_javy_plugin
+}
+
+# Both shipped clients must use the same revision of the Motor gitoxide fork.
+toolchain_check_gitoxide() {
+	local client pin expected=
+	local source='source = "git+https://github.com/moturus/gitoxide.git'
+	local pattern='^source = "git\+https://github\.com/moturus/gitoxide\.git\?branch=gix-moturus-cli#[0-9a-f]{40}"$'
+	for client in gix jj; do
+		pin="$(grep -F "$source" "$PROGRAM_SOURCES/$client/Cargo.lock" | sort -u)"
+		[[ "$pin" =~ $pattern ]] && [ "$pin" = "${expected:-$pin}" ] ||
+			{ toolchain_die "gix and jj must lock the same gix-moturus-cli revision"; return 1; }
+		expected="$pin"
+	done
 }
 
 # A stripped copy of a Motor OS executable in an overlay. Further arguments go
@@ -139,6 +168,21 @@ toolchain_build_gix() {
 		cargo build --locked --offline --release --target "$TARGET" --target-dir "$target")
 	toolchain_validate_native_elf "$target/$TARGET/release/gix" "$HOST_LLVM_TOOLS/llvm-readelf"
 	toolchain_install_program "$target/$TARGET/release/gix" "$staged" "${TOOLCHAIN_KEEP_IDENTITY[@]}"
+	toolchain_validate_native_elf "$staged" "$HOST_LLVM_TOOLS/llvm-readelf"
+}
+
+toolchain_build_jj() {
+	local target="$PROGRAM_BUILD/jj" staged="$TOOLCHAIN_IMAGES/jj/user/bin/dev/jj"
+	toolchain_log "building jj"
+	(cd "$PROGRAM_SOURCES/jj" && cargo fetch --locked &&
+		NIX_JJ_GIT_HASH="$JJ_REV" \
+		CC_x86_64_unknown_motor="$SYSROOT/bin/motor-clang" \
+		AR_x86_64_unknown_motor="$HOST_LLVM_TOOLS/llvm-ar" \
+		CARGO_TARGET_X86_64_UNKNOWN_MOTOR_LINKER="$SYSROOT/bin/motor-clang" \
+		cargo build --locked --offline --release --target "$TARGET" --target-dir "$target" \
+			-p jj-cli --bin jj --no-default-features --features git)
+	toolchain_validate_native_elf "$target/$TARGET/release/jj" "$HOST_LLVM_TOOLS/llvm-readelf"
+	toolchain_install_program "$target/$TARGET/release/jj" "$staged" "${TOOLCHAIN_KEEP_IDENTITY[@]}"
 	toolchain_validate_native_elf "$staged" "$HOST_LLVM_TOOLS/llvm-readelf"
 }
 
@@ -298,6 +342,7 @@ toolchain_build_programs() (
 	toolchain_build_motor_programs
 	toolchain_stage_motor_files
 	toolchain_build_gix
+	toolchain_build_jj
 	toolchain_build_helix
 	toolchain_build_rlc
 	toolchain_build_sed

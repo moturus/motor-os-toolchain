@@ -11,8 +11,8 @@
 # crates from crates.io, and the programs that the native archive carries:
 # Lorry, mdbg, the Linux imager, and the documentation from Motor OS, the other
 # development programs and the standard image's ripgrep, tar, and zstd from
-# repositories and releases of their own. --motor-os copies the working tree of
-# an existing Motor OS checkout instead of cloning Motor OS.
+# repositories and releases of their own. --motor-os and --jj copy local
+# working trees for those sources.
 #
 # Every run starts from nothing: it fetches the sources into build/, builds
 # everything there, writes the two archives and their checksums next to this
@@ -29,7 +29,7 @@ trap 'die "failed at line $LINENO"' ERR
 
 usage() {
 	cat << 'EOF'
-Usage: ./build-toolchain.sh [--provision] [--dev] [--install] [--motor-os PATH]
+Usage: ./build-toolchain.sh [--provision] [--dev] [--install] [--motor-os PATH] [--jj PATH]
 
 Build the Motor toolchain that versions.sh names, x86_64-unknown-motor-<Rust
 version>, and write next to this checkout (into its parent directory):
@@ -46,6 +46,8 @@ and a .sha256 checksum file for each.
                take Lorry, mdbg, the imager, and the documentation from the
                working tree of this Motor OS checkout instead of cloning; the
                checkout is only read
+  --jj PATH    take jj from the working tree of this checkout, including
+               uncommitted port changes
 
 The build fetches sources and crates from the network, works in build/, and
 removes it when done; a failed build leaves it for inspection.
@@ -57,6 +59,7 @@ parse_options() {
 	DEV=false
 	INSTALL=false
 	MOTOR_CHECKOUT=
+	JJ_CHECKOUT=
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
 			-h|--help) usage; return 2 ;;
@@ -70,6 +73,15 @@ parse_options() {
 					die "not a Motor OS checkout: $MOTOR_CHECKOUT"
 				case "$MOTOR_CHECKOUT/" in
 					"$WORK/"*) die '--motor-os must be outside the disposable build directory' ;;
+				esac
+				shift 2 ;;
+			--jj)
+				[ "$#" -ge 2 ] || die '--jj requires a checkout path'
+				JJ_CHECKOUT="$(realpath -e "$2")" || die "jj checkout is missing: $2"
+				[ -e "$JJ_CHECKOUT/.git" ] && [ -f "$JJ_CHECKOUT/cli/src/commands/git/mod.rs" ] ||
+					die "not a jj checkout: $JJ_CHECKOUT"
+				case "$JJ_CHECKOUT/" in
+					"$WORK/"*) die '--jj must be outside the disposable build directory' ;;
 				esac
 				shift 2 ;;
 			*) usage >&2; die "unknown argument: $1" ;;

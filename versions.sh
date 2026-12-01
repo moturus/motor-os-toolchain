@@ -11,7 +11,7 @@
 # A repository may also be a local path; see "Changing the toolchain" in
 # README.md.
 
-MOTOR_TOOLCHAIN_RELEASE="4"
+MOTOR_TOOLCHAIN_RELEASE="5"
 
 # The Rust fork. Its gitlinks select LLVM, Cargo, and the other submodules.
 MOTOR_RUST_REPOSITORY="https://github.com/moturus/rust.git"
@@ -39,6 +39,8 @@ MOTOR_OS_BRANCH="main"
 # Development programs with repositories of their own.
 MOTOR_GIX_REPOSITORY="https://github.com/moturus/gix.git"
 MOTOR_GIX_BRANCH="main"
+MOTOR_JJ_REPOSITORY="https://github.com/moturus/jj.git"
+MOTOR_JJ_BRANCH="motor-os"
 MOTOR_HELIX_REPOSITORY="https://github.com/moturus/helix.git"
 MOTOR_HELIX_BRANCH="helix-motor-25.7.1_2026-08-31"
 MOTOR_RLC_REPOSITORY="https://github.com/moturus/rlc.git"

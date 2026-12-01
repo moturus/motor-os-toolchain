@@ -111,7 +111,7 @@ toolchain_check_compiled_paths() (
 
 toolchain_validate_images() (
 	set -euo pipefail
-	local images="$1" path overlay
+	local images="$1" name="${2:-}" path overlay
 	# Motor OS repackages a release with its own Lorry, mdbg, imager, and
 	# documentation; every other program must already be in the release.
 	# The standard image takes libc, rg, and tar; the installer skips them.
@@ -127,6 +127,12 @@ toolchain_validate_images() (
 		quickjs/user/bin/dev/qjs quickjs/user/bin/dev/qjsc
 		javy/user/bin/dev/javy javy/user/bin/dev/wasmi
 		wasmtime/user/bin/dev/wasmtime wasmtime/user/bin/dev/wasmtime-rt)
+	# The Motor OS repackager also reads published archives that predate jj.
+	case "${name%-dev}" in
+		''|x86_64-unknown-motor-1.99.1|x86_64-unknown-motor-1.99.1-[234]) ;;
+		*) overlays+=(jj) ;;
+	esac
+	[ ! -e "$images/jj" ] || executables+=(jj/user/bin/dev/jj)
 	for overlay in "${overlays[@]}"; do
 		[ -d "$images/$overlay" ] || {
 			echo "toolchain: missing overlay: $overlay" >&2; exit 1;
@@ -165,7 +171,7 @@ toolchain_package() (
 	}
 	toolchain_require_gnu_tar
 	images="$(realpath "$images")"
-	toolchain_validate_images "$images"
+	toolchain_validate_images "$images" "$name"
 	if [ -n "$prefix" ]; then
 		toolchain_check_compiled_paths "$prefix"
 		[ ! -e "$prefix/lib/rustlib/x86_64-unknown-motor/sysroot/devtools" ] || {

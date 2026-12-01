@@ -19,7 +19,7 @@ The toolchain consists of:
   wrappers;
 - the native toolchain, which runs inside Motor OS: rustc, rustfmt,
   clippy-driver, rust-analyzer, Clang, LLD, and the LLVM tools, with their
-  launchers, headers, libraries, Rust sources, and configuration; Lorry, gix,
+  launchers, headers, libraries, Rust sources, and configuration; Lorry, gix, jj,
   mdbg, Helix, rlc, sed, Lua, QuickJS, Javy/Wasmi, Wasmtime, and the documentation
   site, plus the Linux-host imager. Its archive also carries what the standard
   Motor OS image takes from outside the Motor OS repository: mlibc's
@@ -30,8 +30,10 @@ only sources: Lorry, mdbg, the imager, the documentation site, and the
 configuration defaults. The build clones it alongside the compiler sources;
 `--motor-os PATH` copies the working tree of an existing Motor OS checkout
 instead, including its uncommitted changes. The other development programs
-come from repositories and upstream releases of their own; see "The
-development programs" below. Runtime crates remain published dependencies
+come from repositories and upstream releases of their own. For a local jj port,
+run `./build-toolchain.sh --dev --jj ../jj`. This copies the working tree,
+including uncommitted changes, into the build directory.
+See "The development programs" below. Runtime crates remain published dependencies
 unless explicitly overridden; see "The Motor runtime crates" below.
 
 ## Building
@@ -63,10 +65,10 @@ writes the two archives and a checksum file for each next to the checkout,
 and removes `build/`:
 
 ```text
-../motor-toolchain-x86_64-unknown-motor-1.99.1-4-x86_64-linux.tar.zst
-../motor-toolchain-x86_64-unknown-motor-1.99.1-4-x86_64-linux.tar.zst.sha256
-../motor-toolchain-x86_64-unknown-motor-1.99.1-4.tar.zst
-../motor-toolchain-x86_64-unknown-motor-1.99.1-4.tar.zst.sha256
+../motor-toolchain-x86_64-unknown-motor-1.99.1-5-x86_64-linux.tar.zst
+../motor-toolchain-x86_64-unknown-motor-1.99.1-5-x86_64-linux.tar.zst.sha256
+../motor-toolchain-x86_64-unknown-motor-1.99.1-5.tar.zst
+../motor-toolchain-x86_64-unknown-motor-1.99.1-5.tar.zst.sha256
 ```
 
 A build replaces earlier archives of the same name there. With this checkout
@@ -108,7 +110,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
 . "$HOME/.cargo/env"
 ```
 
-The examples below use release `x86_64-unknown-motor-1.99.1-4`; substitute
+The examples below use release `x86_64-unknown-motor-1.99.1-5`; substitute
 the name of the release you built throughout. On Linux, extraction with
 GNU tar requires `zstd` on `PATH`.
 
@@ -119,9 +121,9 @@ and install the Linux-host archive there:
 
 ```sh
 cd ..
-sha256sum -c motor-toolchain-x86_64-unknown-motor-1.99.1-4-x86_64-linux.tar.zst.sha256
-tar -xaf motor-toolchain-x86_64-unknown-motor-1.99.1-4-x86_64-linux.tar.zst
-motor-toolchain-x86_64-unknown-motor-1.99.1-4-x86_64-linux/install.sh
+sha256sum -c motor-toolchain-x86_64-unknown-motor-1.99.1-5-x86_64-linux.tar.zst.sha256
+tar -xaf motor-toolchain-x86_64-unknown-motor-1.99.1-5-x86_64-linux.tar.zst
+motor-toolchain-x86_64-unknown-motor-1.99.1-5-x86_64-linux/install.sh
 ```
 
 If you obtained the archives separately, start in the directory containing
@@ -132,7 +134,7 @@ the Linux-host archive and its checksum file, and omit `cd ..`.
 `--prefix DIR`, replacing an earlier installation there, and runs
 `rustup toolchain link <name> <directory>`. The unpacked archive can be
 deleted afterwards. A `rust-toolchain.toml` with
-`channel = "x86_64-unknown-motor-1.99.1-4"` then selects it.
+`channel = "x86_64-unknown-motor-1.99.1-5"` then selects it.
 
 The installer links the same directory a second time under the target's name
 alone, `x86_64-unknown-motor`. That name always selects the Motor toolchain
@@ -142,7 +144,7 @@ the current toolchain name it in their `rust-toolchain.toml`: Motor OS and
 
 The native archive is a separate file on the Linux build host; installing
 the Linux-host archive does not transfer it into a VM. First copy
-`motor-toolchain-x86_64-unknown-motor-1.99.1-4.tar.zst` from the build output
+`motor-toolchain-x86_64-unknown-motor-1.99.1-5.tar.zst` from the build output
 directory into `/user/` in the Motor OS VM using your file-transfer setup.
 Then run the following commands inside the VM as Interactive. The native
 `install.sh` installs commands in `/user/bin/dev` and libraries in `/user/lib`:
@@ -150,8 +152,8 @@ Then run the following commands inside the VM as Interactive. The native
 ```sh
 mkdir /user/toolchain
 cd /user/toolchain
-tar -x -f /user/motor-toolchain-x86_64-unknown-motor-1.99.1-4.tar.zst
-motor-toolchain-x86_64-unknown-motor-1.99.1-4/install.sh
+tar -x -f /user/motor-toolchain-x86_64-unknown-motor-1.99.1-5.tar.zst
+motor-toolchain-x86_64-unknown-motor-1.99.1-5/install.sh
 ```
 
 Use an empty extraction directory; if `/user/toolchain` already exists,
@@ -188,6 +190,7 @@ which installs development commands and libraries, skips them.
 |---|---|---|
 | `motor` | Lorry, mdbg, the Linux-host imager, the documentation site, launchers, and configuration defaults | Motor OS: `src/bin/lorry`, `src/sys/tools/mdbg`, `src/imager`, `img_files/motor-toolchain` |
 | `motor` | gix | [moturus/gix](https://github.com/moturus/gix) |
+| `jj` | Jujutsu at `/user/bin/dev/jj` | The `motor-os` branch in `MOTOR_JJ_REPOSITORY`, or the checkout selected by `--jj` |
 | `helix` | Helix with its queries, themes, and tutor | [moturus/helix](https://github.com/moturus/helix) |
 | `rlc` | rlc | [moturus/rlc](https://github.com/moturus/rlc) |
 | `sed` | uutils sed | [moturus/sed](https://github.com/moturus/sed) |
@@ -197,6 +200,12 @@ which installs development commands and libraries, skips them.
 | `wasmtime` | the full and the runtime-only Wasmtime | [moturus/wasmtime](https://github.com/moturus/wasmtime) |
 | `rg` | ripgrep, as `/user/bin/rg` | [moturus/ripgrep](https://github.com/moturus/ripgrep) |
 | `tar` | `/user/bin/tar` and `/user/bin/zstd` | [moturus/motor-os-tar](https://github.com/moturus/motor-os-tar) |
+
+The native jj build enables its Git backend and links the standalone Motor gix
+library. The recipe checks that both programs lock the same gitoxide revision.
+The guest installer puts both commands in `/user/bin/dev`. Motor OS preserves
+the jj overlay when it repackages a release. The Linux archive supplies the
+cross compiler used to build these programs.
 
 The repositories are built at the heads of the branches `versions.sh` names,
 with their own lockfiles. Javy's and Wasmtime's overlays record the commit
@@ -214,7 +223,7 @@ The host toolchain is a rustup toolchain directory, laid out the way Rust
 lays out its own:
 
 ```text
-x86_64-unknown-motor-1.99.1-4/
+x86_64-unknown-motor-1.99.1-5/
   bin/                                          rustc, rustdoc, cargo, cargo-clippy,
                                                 clippy-driver, rustfmt, cargo-fmt,
                                                 rust-analyzer

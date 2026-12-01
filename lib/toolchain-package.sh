@@ -1,12 +1,27 @@
 #!/usr/bin/env bash
-# The two archives of a built toolchain and their checksums. motor-os-tar's
-# tar writes them, the same program that unpacks them on Motor OS.
+# The two archives of a built toolchain and their checksums. GNU tar writes
+# them on Linux, and Motor OS's tar unpacks the native one on Motor OS: the two
+# programs read each other's archives.
+
+# These options make GNU tar write what Motor OS's tar writes, byte for byte:
+# GNU long-name records, members sorted by name, no times or owners, and modes
+# reduced to executable or not.
+TOOLCHAIN_TAR_FORMAT=(--format=gnu --sort=name --mtime=@0 --owner=0 --group=0
+	--numeric-owner --mode=a=rX,u+w --hard-dereference)
+
+toolchain_require_gnu_tar() {
+	tar --version 2>/dev/null | grep -q '^tar (GNU tar)' ||
+		{ echo 'toolchain: the archives need GNU tar as tar' >&2; return 1; }
+	command -v zstd > /dev/null ||
+		{ echo 'toolchain: GNU tar needs the zstd program for the archives' >&2; return 1; }
+}
 
 toolchain_render_linux_install() {
 	local name="$1"
 	cat <<EOF
 #!/bin/sh
-# Installs the Motor toolchain $name and links it into rustup:
+# Installs the Motor toolchain $name and links it into rustup, under that name
+# and as x86_64-unknown-motor:
 #   install.sh [--prefix DIR]
 # DIR defaults to ~/.local/share/motor/toolchains/$name; an earlier
 # installation there is replaced.
@@ -45,7 +60,10 @@ fi
 mkdir -p "$(dirname "$prefix")"
 cp -R "$payload" "$prefix"
 "$rustup_bin" toolchain link "$name" "$prefix"
-echo "installed $name in $prefix"
+# Repositories that follow the current toolchain name the target alone; that
+# name moves to the toolchain installed last.
+"$rustup_bin" toolchain link x86_64-unknown-motor "$prefix"
+echo "installed $name in $prefix; rustup also knows it as x86_64-unknown-motor"
 EOF
 }
 
@@ -72,21 +90,21 @@ toolchain_check_compiled_paths() (
 toolchain_validate_images() (
 	set -euo pipefail
 	local images="$1" path overlay
-	local overlays=(llvm rustc rust-analyzer libc)
+	# Motor OS repackages a release with its own Lorry, mdbg, imager, and
+	# documentation; every other program must already be in the release.
+	# The standard image takes libc, rg, and tar; the installer skips them.
+	local overlays=(llvm rustc rust-analyzer libc rg tar
+		motor helix rlc sed lua quickjs javy wasmtime)
 	local executables=(llvm/user/lib/llvm/bin/llvm rustc/user/lib/rust/bin/rustc
 		rustc/user/lib/rust/bin/rustfmt rustc/user/lib/rust/bin/clippy-driver
-		rust-analyzer/user/lib/rust/bin/rust-analyzer)
-	# Repackaging takes the compilers from a release and replaces its development
-	# tools. The finished archive must contain every current tool.
-	if [ "${2:-}" != --compiler-only ]; then
-		overlays+=(motor helix rlc sed lua quickjs javy wasmtime)
-		executables+=(motor/user/bin/dev/lorry motor/user/bin/dev/gix motor/user/bin/dev/mdbg
-			motor/user/lib/imager/imager helix/user/lib/helix/hx rlc/user/bin/dev/rlc
-			sed/user/bin/dev/sed lua/user/bin/dev/lua
-			quickjs/user/bin/dev/qjs quickjs/user/bin/dev/qjsc
-			javy/user/bin/dev/javy javy/user/bin/dev/wasmi
-			wasmtime/user/bin/dev/wasmtime wasmtime/user/bin/dev/wasmtime-rt)
-	fi
+		rust-analyzer/user/lib/rust/bin/rust-analyzer
+		rg/user/bin/rg tar/user/bin/tar tar/user/bin/zstd
+		motor/user/bin/dev/lorry motor/user/bin/dev/gix motor/user/bin/dev/mdbg
+		motor/user/lib/imager/imager helix/user/lib/helix/hx rlc/user/bin/dev/rlc
+		sed/user/bin/dev/sed lua/user/bin/dev/lua
+		quickjs/user/bin/dev/qjs quickjs/user/bin/dev/qjsc
+		javy/user/bin/dev/javy javy/user/bin/dev/wasmi
+		wasmtime/user/bin/dev/wasmtime wasmtime/user/bin/dev/wasmtime-rt)
 	for overlay in "${overlays[@]}"; do
 		[ -d "$images/$overlay" ] || {
 			echo "toolchain: missing overlay: $overlay" >&2; exit 1;
@@ -113,16 +131,17 @@ toolchain_validate_images() (
 	toolchain_check_compiled_paths "$images"
 )
 
-# Explicit inputs let the main repository repackage native overlays without a
-# compiler build or writes to the release directory. PREFIX adds the host archive.
+# Explicit inputs let the main repository repackage a release with its own
+# payloads, without a compiler build or writes to the release directory.
+# PREFIX adds the host archive.
 # Both input trees are disposable and are consumed after validation.
 toolchain_package() (
 	set -euo pipefail
-	local tar="$1" out="$2" name="$3" images="$4" prefix="${5:-}" stage package
+	local out="$1" name="$2" images="$3" prefix="${4:-}" stage package
 	[[ "$name" =~ ^x86_64-unknown-motor-[0-9][0-9A-Za-z.-]*$ ]] || {
 		echo "toolchain: invalid release name: $name" >&2; exit 1;
 	}
-	tar="$(realpath "$tar")"
+	toolchain_require_gnu_tar
 	images="$(realpath "$images")"
 	toolchain_validate_images "$images"
 	if [ -n "$prefix" ]; then
@@ -150,7 +169,8 @@ toolchain_package() (
 	for package in "$stage"/motor-toolchain-*; do
 		package="${package##*/}"
 		printf 'toolchain: writing archive %s\n' "$out/$package.tar.zst" >&2
-		"$tar" -c --zstd -f "$stage/$package.tar.zst" -C "$stage" "$package"
+		tar --create --zstd --file "$stage/$package.tar.zst" "${TOOLCHAIN_TAR_FORMAT[@]}" \
+			-C "$stage" "$package"
 		printf 'toolchain: computing sha256 checksum for %s\n' "$package.tar.zst" >&2
 		(cd "$stage" && sha256sum "$package.tar.zst" > "$package.tar.zst.sha256")
 		mv "$stage/$package.tar.zst" "$stage/$package.tar.zst.sha256" "$out/"
@@ -159,8 +179,8 @@ toolchain_package() (
 
 # The same entry point is used by make toolchain-archive.
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
-	if [ "$#" -lt 4 ] || [ "$#" -gt 5 ]; then
-		echo "usage: $0 TAR OUTPUT NAME IMAGES [HOST_PREFIX]" >&2
+	if [ "$#" -lt 3 ] || [ "$#" -gt 4 ]; then
+		echo "usage: $0 OUTPUT NAME IMAGES [HOST_PREFIX]" >&2
 		exit 2
 	fi
 	toolchain_package "$@"

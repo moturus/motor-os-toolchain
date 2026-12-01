@@ -21,13 +21,18 @@ The toolchain consists of:
   clippy-driver, rust-analyzer, Clang, LLD, and the LLVM tools, with their
   launchers, headers, libraries, Rust sources, and configuration; Lorry, gix,
   mdbg, Helix, rlc, sed, Lua, QuickJS, Javy/Wasmi, Wasmtime, and the documentation
-  site, plus the Linux-host imager.
+  site, plus the Linux-host imager. Its archive also carries what the standard
+  Motor OS image takes from outside the Motor OS repository: mlibc's
+  configuration, ripgrep, tar, and zstd.
 
-The build clones Motor OS alongside the compiler sources for the development
-programs and their build recipes. `--motor-os PATH` uses an existing Motor OS
-checkout instead, including its uncommitted changes. Runtime crates remain
-published dependencies unless explicitly overridden; see "The Motor runtime
-crates" below.
+The build recipes of all of these are in this repository. Motor OS supplies
+only sources: Lorry, mdbg, the imager, the documentation site, and the
+configuration defaults. The build clones it alongside the compiler sources;
+`--motor-os PATH` copies the working tree of an existing Motor OS checkout
+instead, including its uncommitted changes. The other development programs
+come from repositories and upstream releases of their own; see "The
+development programs" below. Runtime crates remain published dependencies
+unless explicitly overridden; see "The Motor runtime crates" below.
 
 ## Building
 
@@ -45,15 +50,16 @@ anything is built; leave it out once the host is set up.
 
 Every run builds everything from nothing. It fetches the heads of the branches
 that `versions.sh` names (shallow clones of the Rust fork with the submodules
-bootstrap needs, of mlibc, motor-os-tar, and Motor OS) into `build/`, builds there,
+bootstrap needs, of mlibc, motor-os-tar, Motor OS, and the development
+programs) and the upstream releases it names into `build/`, builds there,
 writes the two archives and a checksum file for each next to the checkout,
 and removes `build/`:
 
 ```text
-../motor-toolchain-x86_64-unknown-motor-1.99.1-3-x86_64-linux.tar.zst
-../motor-toolchain-x86_64-unknown-motor-1.99.1-3-x86_64-linux.tar.zst.sha256
-../motor-toolchain-x86_64-unknown-motor-1.99.1-3.tar.zst
-../motor-toolchain-x86_64-unknown-motor-1.99.1-3.tar.zst.sha256
+../motor-toolchain-x86_64-unknown-motor-1.99.1-4-x86_64-linux.tar.zst
+../motor-toolchain-x86_64-unknown-motor-1.99.1-4-x86_64-linux.tar.zst.sha256
+../motor-toolchain-x86_64-unknown-motor-1.99.1-4.tar.zst
+../motor-toolchain-x86_64-unknown-motor-1.99.1-4.tar.zst.sha256
 ```
 
 A build replaces earlier archives of the same name there. With this checkout
@@ -64,16 +70,21 @@ A failed build leaves `build/` for inspection, and the next run deletes it
 and starts over. The build uses the network for the sources, Rust's Stage 0
 compiler, and the crates the build locks; Rust bootstrap runs Cargo with
 `--locked`, so a lockfile that does not match its manifests fails the build.
-The development programs build after the compilers, using the new host
-toolchain directory through rustup. This stage needs no previously installed
-Motor compiler, native archive, image construction, or VM. With `--motor-os`,
-its build outputs and fetched external sources stay in the supplied checkout.
+The development programs build after the compilers, with the new host
+toolchain's Cargo and compilers run directly from its directory. This stage
+needs no rustup selection, previously installed Motor compiler, native
+archive, image construction, or VM. The build runs no script of Motor OS and
+writes nothing into a Motor OS checkout: with `--motor-os`, the checkout is
+only read, and its copy is built under `build/` like everything else.
 Only one build may run in a checkout at a time.
 
 ## The archives
 
 Each archive holds one directory named like it, the way Rust's tarballs do.
-motor-os-tar's `tar` writes them; GNU tar reads them too.
+GNU tar writes them, with zstd, using the options that make its output what
+Motor OS's `tar` writes, byte for byte: GNU long-name records, members sorted
+by name, no times or owners, and modes reduced to executable or not. GNU tar
+on Linux and `tar` on Motor OS read each other's archives.
 
 | Archive | Contents | Used by |
 |---|---|---|
@@ -90,7 +101,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
 . "$HOME/.cargo/env"
 ```
 
-The examples below use release `x86_64-unknown-motor-1.99.1-3`; substitute
+The examples below use release `x86_64-unknown-motor-1.99.1-4`; substitute
 the name of the release you built throughout. On Linux, extraction with
 GNU tar requires `zstd` on `PATH`.
 
@@ -100,9 +111,9 @@ install the Linux-host archive there:
 
 ```sh
 cd ..
-sha256sum -c motor-toolchain-x86_64-unknown-motor-1.99.1-3-x86_64-linux.tar.zst.sha256
-tar -xaf motor-toolchain-x86_64-unknown-motor-1.99.1-3-x86_64-linux.tar.zst
-motor-toolchain-x86_64-unknown-motor-1.99.1-3-x86_64-linux/install.sh
+sha256sum -c motor-toolchain-x86_64-unknown-motor-1.99.1-4-x86_64-linux.tar.zst.sha256
+tar -xaf motor-toolchain-x86_64-unknown-motor-1.99.1-4-x86_64-linux.tar.zst
+motor-toolchain-x86_64-unknown-motor-1.99.1-4-x86_64-linux/install.sh
 ```
 
 If you obtained the archives separately, start in the directory containing
@@ -113,11 +124,17 @@ the Linux-host archive and its checksum file, and omit `cd ..`.
 `--prefix DIR`, replacing an earlier installation there, and runs
 `rustup toolchain link <name> <directory>`. The unpacked archive can be
 deleted afterwards. A `rust-toolchain.toml` with
-`channel = "x86_64-unknown-motor-1.99.1-3"` then selects it.
+`channel = "x86_64-unknown-motor-1.99.1-4"` then selects it.
+
+The installer links the same directory a second time under the target's name
+alone, `x86_64-unknown-motor`. That name always selects the Motor toolchain
+that was installed last, release or local build. Repositories that follow
+the current toolchain name it in their `rust-toolchain.toml`: Motor OS and
+[gix](https://github.com/moturus/gix) do.
 
 The native archive is a separate file on the Linux build host; installing
 the Linux-host archive does not transfer it into a VM. First copy
-`motor-toolchain-x86_64-unknown-motor-1.99.1-3.tar.zst` from the build output
+`motor-toolchain-x86_64-unknown-motor-1.99.1-4.tar.zst` from the build output
 directory into `/user/` in the Motor OS VM using your file-transfer setup.
 Then run the following commands inside the VM as Interactive. The native
 `install.sh` installs commands in `/user/bin/dev` and libraries in `/user/lib`:
@@ -125,8 +142,8 @@ Then run the following commands inside the VM as Interactive. The native
 ```sh
 mkdir /user/toolchain
 cd /user/toolchain
-tar -x -f /user/motor-toolchain-x86_64-unknown-motor-1.99.1-3.tar.zst
-motor-toolchain-x86_64-unknown-motor-1.99.1-3/install.sh
+tar -x -f /user/motor-toolchain-x86_64-unknown-motor-1.99.1-4.tar.zst
+motor-toolchain-x86_64-unknown-motor-1.99.1-4/install.sh
 ```
 
 Use an empty extraction directory; if `/user/toolchain` already exists,
@@ -143,11 +160,45 @@ The installer adds `/user/bin/dev` once to the console and SSH PATH settings
 and asks for a reboot. `/user/cfg/cargo/config.toml` supplies shared C/C++
 target defaults for Cargo and Lorry. Reinstallation preserves that file.
 
-For development-program changes, `make toolchain-archive BUILD=release` in
-the Motor OS checkout repackages the native archive without rebuilding the
-compilers. It uses `toolchain_package` from this checkout and writes only
-under Motor OS's `build/` directory. Tests always repackage current payloads;
-the packager consumes the disposable input trees supplied by both callers.
+For changes to Lorry, mdbg, the imager, or the documentation,
+`make toolchain-archive BUILD=release` in the Motor OS checkout repackages
+the native archive: it replaces those payloads in the release and keeps the
+compilers and every other development program. It uses `toolchain_package`
+from this checkout and writes only under Motor OS's `build/` directory.
+Tests always repackage current payloads; the packager consumes the
+disposable input trees supplied by both callers.
+
+## The development and image programs
+
+The build fetches every source in its first stage and builds the programs in
+stage 12, after the compilers. Each program is staged as an overlay of the
+native archive. The `rg` and `tar` overlays are for the standard image, like
+`libc`: Motor OS puts them into the image it builds, and the VM installer,
+which installs development commands and libraries, skips them.
+
+| Overlay | Programs and files | Source |
+|---|---|---|
+| `motor` | Lorry, mdbg, the Linux-host imager, the documentation site, launchers, and configuration defaults | Motor OS: `src/bin/lorry`, `src/sys/tools/mdbg`, `src/imager`, `img_files/motor-toolchain` |
+| `motor` | gix | [moturus/gix](https://github.com/moturus/gix) |
+| `helix` | Helix with its queries, themes, and tutor | [moturus/helix](https://github.com/moturus/helix) |
+| `rlc` | rlc | [moturus/rlc](https://github.com/moturus/rlc) |
+| `sed` | uutils sed | [moturus/sed](https://github.com/moturus/sed) |
+| `lua` | Lua | the lua.org release, checked against its SHA-256 |
+| `quickjs` | `qjs`, `qjsc`, `libqjs.a`, and its headers | the QuickJS-NG release tag, checked against its commit, with `patches/quickjs-<version>-motor.patch` |
+| `javy` | Javy, Wasmi, and Javy's default plugin | [moturus/javy](https://github.com/moturus/javy) and the plugin upstream publishes, checked against its SHA-256 |
+| `wasmtime` | the full and the runtime-only Wasmtime | [moturus/wasmtime](https://github.com/moturus/wasmtime) |
+| `rg` | ripgrep, as `/user/bin/rg` | [moturus/ripgrep](https://github.com/moturus/ripgrep) |
+| `tar` | `/user/bin/tar` and `/user/bin/zstd` | [moturus/motor-os-tar](https://github.com/moturus/motor-os-tar) |
+
+The repositories are built at the heads of the branches `versions.sh` names,
+with their own lockfiles. Javy's and Wasmtime's overlays record the commit
+that was built in `/user/lib/javy/sources.txt` and
+`/user/lib/wasmtime/sources.txt`. The forks' `motor-build.sh` scripts hold
+their build settings. Motor OS builds none of these programs. Its full test
+gate keeps their tests: it fetches the sources they need at the branches this
+repository names, builds the Wasmtime fixtures from the fork revision that
+`/user/lib/wasmtime/sources.txt` records, and prepares QuickJS-NG's
+conformance runner from the release and patch that this repository names.
 
 ## The host toolchain
 
@@ -155,7 +206,7 @@ The host toolchain is a rustup toolchain directory, laid out the way Rust
 lays out its own:
 
 ```text
-x86_64-unknown-motor-1.99.1-3/
+x86_64-unknown-motor-1.99.1-4/
   bin/                                          rustc, rustdoc, cargo, cargo-clippy,
                                                 clippy-driver, rustfmt, cargo-fmt,
                                                 rust-analyzer
@@ -261,9 +312,9 @@ on the compiler version; `23` is the Clang major version in this release.
 
 The `libdl.a` through `libssp_nonshared.a` archives are mlibc's companion
 libraries. The native archive also supplies `/system/cfg/libc/hosts`,
-`/system/cfg/libc/services`, and `/system/cfg/libc/shells`. The VM installer
-leaves that system configuration unchanged; it is supplied when the Motor
-OS image is built.
+`/system/cfg/libc/services`, `/system/cfg/libc/shells`, `/user/bin/rg`,
+`/user/bin/tar`, and `/user/bin/zstd`. The VM installer leaves these
+unchanged; they are supplied when the Motor OS image is built.
 
 ## Changing the toolchain
 
@@ -272,8 +323,10 @@ A build takes the heads of the branches that `versions.sh` names:
 1. Push the fork branches: LLVM first when its patches changed, then Rust
    with the updated gitlink, and mlibc.
 2. Name the branches: `MOTOR_RUST_BRANCH` (whose head selects LLVM, Cargo, and
-   the other submodules through its gitlinks), `MOTOR_MLIBC_BRANCH`, and
-   `MOTOR_TAR_BRANCH`, and `MOTOR_OS_BRANCH`.
+   the other submodules through its gitlinks), `MOTOR_MLIBC_BRANCH`,
+   `MOTOR_TAR_BRANCH`, `MOTOR_OS_BRANCH`, and the branches of the development
+   programs. For Lua, QuickJS-NG, and Javy's plugin, name the release with
+   its digest or commit.
 3. Name the release: a new Rust version restarts `MOTOR_TOOLCHAIN_RELEASE` at
    1, and any change under an already published name increments it. The
    Rust version and the beta suffix come from the fork's `src/version` and

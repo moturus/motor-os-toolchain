@@ -8,12 +8,16 @@
 #
 # The sources are the moturus forks of Rust (with its LLVM and Cargo gitlinks)
 # and mlibc at the heads of the branches versions.sh names, the Motor runtime
-# crates from crates.io, and Motor OS for the development programs. --motor-os
-# selects an existing Motor OS checkout instead of cloning it into build/.
+# crates from crates.io, and the programs that the native archive carries:
+# Lorry, mdbg, the Linux imager, and the documentation from Motor OS, the other
+# development programs and the standard image's ripgrep, tar, and zstd from
+# repositories and releases of their own. --motor-os copies the working tree of
+# an existing Motor OS checkout instead of cloning Motor OS.
 #
 # Every run starts from nothing: it fetches the sources into build/, builds
 # everything there, writes the two archives and their checksums next to this
-# checkout, and removes build/.
+# checkout, and removes build/. It runs no build script of Motor OS and writes
+# nothing into a Motor OS checkout.
 
 set -euo pipefail
 
@@ -35,7 +39,9 @@ and a .sha256 checksum file for each.
   --provision  install missing host packages (with sudo) and rustup first
   --dev        name the toolchain <name>-dev: a local build, not a release
   --motor-os PATH
-               build development programs from this checkout instead of cloning
+               take Lorry, mdbg, the imager, and the documentation from the
+               working tree of this Motor OS checkout instead of cloning; the
+               checkout is only read
 
 The build fetches sources and crates from the network, works in build/, and
 removes it when done; a failed build leaves it for inspection.
@@ -45,7 +51,7 @@ EOF
 parse_options() {
 	PROVISION=false
 	DEV=false
-	MOTOR_SOURCE=
+	MOTOR_CHECKOUT=
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
 			-h|--help) usage; return 2 ;;
@@ -53,10 +59,10 @@ parse_options() {
 			--dev) DEV=true; shift ;;
 			--motor-os)
 				[ "$#" -ge 2 ] || die '--motor-os requires a checkout path'
-				MOTOR_SOURCE="$(realpath -e "$2")" || die "Motor OS checkout is missing: $2"
-				[ -e "$MOTOR_SOURCE/.git" ] && [ -f "$MOTOR_SOURCE/src/build-motor-os.sh" ] ||
-					die "not a Motor OS checkout: $MOTOR_SOURCE"
-				case "$MOTOR_SOURCE/" in
+				MOTOR_CHECKOUT="$(realpath -e "$2")" || die "Motor OS checkout is missing: $2"
+				[ -e "$MOTOR_CHECKOUT/.git" ] && [ -f "$MOTOR_CHECKOUT/src/bin/lorry/Cargo.toml" ] ||
+					die "not a Motor OS checkout: $MOTOR_CHECKOUT"
+				case "$MOTOR_CHECKOUT/" in
 					"$WORK/"*) die '--motor-os must be outside the disposable build directory' ;;
 				esac
 				shift 2 ;;
@@ -69,7 +75,7 @@ TOOLCHAIN_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 . "$TOOLCHAIN_ROOT/versions.sh"
 . "$TOOLCHAIN_ROOT/patches/crates.sh"
 for helper in lib llvm bootstrap prefix host rust-analyzer patched-crates \
-	native native-rust-analyzer package; do
+	native native-rust-analyzer programs wasm package; do
 	. "$TOOLCHAIN_ROOT/lib/toolchain-$helper.sh"
 done
 
@@ -81,12 +87,14 @@ TOOLS="user/lib/llvm"              # headers + libraries
 CFG_LLVM="user/lib/llvm/cfg"       # clang <triple>.cfg
 CFG_LIBC="system/cfg/libc"         # mlibc config files (resolv.conf, ...)
 
-# Everything a build reads and writes, besides Cargo's and rustup's caches.
+# Everything a build reads and writes, besides Cargo's cache.
 WORK="$TOOLCHAIN_ROOT/build"
 RUST="$WORK/rust"
 LLVM="$RUST/src/llvm-project"
 MLIBC="$WORK/mlibc"
-TAR_SOURCE="$WORK/motor-os-tar"
+MOTOR_SOURCE="$WORK/motor-os"       # the build's own copy of Motor OS
+PROGRAM_SOURCES="$WORK/programs"    # the other development programs
+PROGRAM_BUILD="$WORK/programs-build"
 TOOLCHAIN_PREFIX="$WORK/toolchain"
 TOOLCHAIN_IMAGES="$WORK/images"
 SYSROOT="$TOOLCHAIN_PREFIX/lib/rustlib/$TARGET/sysroot"
@@ -109,6 +117,8 @@ MOTOR_CARGO="$TOOLCHAIN_PREFIX/bin/cargo"
 MOTOR_RUSTC="$TOOLCHAIN_PREFIX/bin/rustc"
 MOTOR_RUSTDOC="$TOOLCHAIN_PREFIX/bin/rustdoc"
 RUSTLIB_SRC="$TOOLCHAIN_PREFIX/lib/rustlib/$TARGET/lib"
+# The LLVM tools the host toolchain ships; the development programs use them.
+HOST_LLVM_TOOLS="$TOOLCHAIN_PREFIX/lib/rustlib/x86_64-unknown-linux-gnu/bin"
 
 run_motor_cargo() {
 	RUSTC="$MOTOR_RUSTC" RUSTDOC="$MOTOR_RUSTDOC" "$MOTOR_CARGO" "$@"
@@ -116,7 +126,7 @@ run_motor_cargo() {
 
 # --- provisioning: everything that needs sudo happens first --------------------
 PACKAGES=(git build-essential clang cmake ninja-build meson python3 \
-	zlib1g-dev libssl-dev pkg-config curl)
+	zlib1g-dev libssl-dev pkg-config curl tar zstd)
 
 provision_host() {
 	log "provisioning: checking required host packages and rustup"
@@ -148,14 +158,14 @@ provision_host() {
 	fi
 }
 
-# --- stage 1/12: the sources ---------------------------------------------------
+# --- stage 1/13: the sources ---------------------------------------------------
 # Bootstrap does not update submodules (submodules = false); these are the ones
 # it needs besides LLVM, whose repository versions.sh selects explicitly.
 RUST_SUBMODULES=(src/tools/cargo library/backtrace src/doc/book
 	src/doc/reference src/tools/rustc-perf)
 
 fetch_sources() {
-	log "stage 1/12: fetching the sources"
+	log "stage 1/13: fetching the sources"
 	toolchain_fetch_branch "$MOTOR_RUST_REPOSITORY" "$MOTOR_RUST_BRANCH" "$RUST"
 	log "applying the pinned Rust jobserver dependency override"
 	git -C "$RUST" apply "$TOOLCHAIN_ROOT/patches/rust-jobserver.patch"
@@ -166,8 +176,8 @@ fetch_sources() {
 	log "fetching Rust submodules (${RUST_SUBMODULES[*]})"
 	git -C "$RUST" submodule update --init --depth 1 "${RUST_SUBMODULES[@]}"
 	toolchain_fetch_branch "$MOTOR_MLIBC_REPOSITORY" "$MOTOR_MLIBC_BRANCH" "$MLIBC"
-	toolchain_fetch_branch "$MOTOR_TAR_REPOSITORY" "$MOTOR_TAR_BRANCH" "$TAR_SOURCE"
 	fetch_motor_source
+	toolchain_fetch_program_sources
 	RUST_VERSION="$(cat "$RUST/src/version")"
 	RUST_REV="$(git -C "$RUST" rev-parse HEAD)"
 	LLVM_REV="$(git -C "$LLVM" rev-parse HEAD)"
@@ -176,18 +186,18 @@ fetch_sources() {
 	TOOLCHAIN_NAME="$(toolchain_name "$RUST" "$MOTOR_TOOLCHAIN_RELEASE" "$DEV")"
 }
 
+# The build works on its own copy of Motor OS: a clone of the branch that
+# versions.sh names, or the working tree of the --motor-os checkout with its
+# uncommitted changes. A checkout is only read.
 fetch_motor_source() {
-	if [ -z "$MOTOR_SOURCE" ]; then
-		MOTOR_SOURCE="$WORK/motor-os"
+	if [ -z "$MOTOR_CHECKOUT" ]; then
 		toolchain_fetch_branch "$MOTOR_OS_REPOSITORY" "$MOTOR_OS_BRANCH" "$MOTOR_SOURCE"
+		MOTOR_OS_REV="$(git -C "$MOTOR_SOURCE" rev-parse HEAD)"
+	else
+		log "copying the Motor OS working tree from $MOTOR_CHECKOUT"
+		toolchain_snapshot_checkout "$MOTOR_CHECKOUT" "$MOTOR_SOURCE"
+		MOTOR_OS_REV="$(git -C "$MOTOR_CHECKOUT" rev-parse HEAD), working tree of $MOTOR_CHECKOUT"
 	fi
-}
-
-build_motor_tools() {
-	log "fetching locked dependencies for javy-smoke's offline prepare-inputs run"
-	run_motor_cargo fetch --locked --manifest-path "$MOTOR_SOURCE/src/sys/tests/javy-smoke/Cargo.toml"
-	log "building the development programs from $MOTOR_SOURCE"
-	bash "$MOTOR_SOURCE/src/build-motor-os.sh" --toolchain-overlays "$TOOLCHAIN_PREFIX" "$TOOLCHAIN_IMAGES"
 }
 
 # The C stages compile and link with the standalone Clang and name the runtimes
@@ -210,9 +220,9 @@ EOF
 # native LLVM/Clang, staged into the overlays.
 # ============================================================================
 
-# --- stage 3/12: the C-ABI shim (libmoto_rt_cabi.a) ----------------------------
+# --- stage 3/13: the C-ABI shim (libmoto_rt_cabi.a) ----------------------------
 build_shim() {
-	log "stage 3/12: building the moto-rt-cabi shim"
+	log "stage 3/13: building the moto-rt-cabi shim"
 	local rustlibs=("$RUSTLIB_SRC"/*.rlib) symbol
 	for symbol in motor_start memcpy memmove memset memcmp; do
 		if "$B/llvm-nm" --defined-only "${rustlibs[@]}" 2>/dev/null |
@@ -245,9 +255,9 @@ build_shim() {
 	cp "$MLIBC/sysdeps/motor/moto-rt-cabi/moto_rt.h" "$SYSROOT/$TOOLS/include/"
 }
 
-# --- stage 4/12: compiler-rt builtins (emutls excluded) ------------------------
+# --- stage 4/13: compiler-rt builtins (emutls excluded) ------------------------
 build_builtins() {
-	log "stage 4/12: building compiler-rt builtins"
+	log "stage 4/13: building compiler-rt builtins"
 	# -ffreestanding: the builtins are freestanding, and it keeps clang's
 	# resource limits.h/stdint.h from #include_next-ing into the host's glibc
 	# headers. The Motor ToolChain adds <sysroot>/user/lib/llvm/include, which
@@ -307,9 +317,9 @@ build_builtins() {
 	done
 }
 
-# --- stage 5/12: mlibc ---------------------------------------------------------
+# --- stage 5/13: mlibc ---------------------------------------------------------
 build_mlibc() {
-	log "stage 5/12: building mlibc"
+	log "stage 5/13: building mlibc"
 	# Meson cross file with this machine's absolute paths (kept out of the repos).
 	# MLIBC_SYSCONFDIR repoints mlibc's runtime config lookups (resolv.conf,
 	# hosts, passwd, ...) from /etc to /system/cfg/libc.
@@ -358,9 +368,9 @@ EOF
 	ls "$SYSROOT/$TOOLS/lib/libc.a" "$SYSROOT/$TOOLS/lib/crt1.o" >/dev/null
 }
 
-# --- stage 6/12: the C++ runtime stack (with exceptions) -----------------------
+# --- stage 6/13: the C++ runtime stack (with exceptions) -----------------------
 build_cxx_runtimes() {
-	log "stage 6/12: building libunwind + libc++abi + libc++ (exceptions on)"
+	log "stage 6/13: building libunwind + libc++abi + libc++ (exceptions on)"
 	cmake -G Ninja -S "$LLVM/runtimes" -B "$CXX_BUILD" \
 		-DCMAKE_BUILD_TYPE=Release \
 		-DCMAKE_C_COMPILER="$B/clang" -DCMAKE_CXX_COMPILER="$B/clang++" \
@@ -408,9 +418,9 @@ build_cxx_runtimes() {
 		"$SYSROOT/$TOOLS/lib/libunwind.a" >/dev/null
 }
 
-# --- stage 7/12: the native LLVM toolchain (the on-image `llvm`) ---------------
+# --- stage 7/13: the native LLVM toolchain (the on-image `llvm`) ---------------
 build_native_llvm() {
-	log "stage 7/12: building the native (on-image) LLVM toolchain"
+	log "stage 7/13: building the native (on-image) LLVM toolchain"
 	# The STANDARD_LIBRARIES mirror the Motor ToolChain's link group (shim first
 	# so its __cxa_thread_atexit wins; -lunwind for the EH runtime). Both the C
 	# and C++ groups carry -lc++abi: mlibc is implemented in C++, so even a C link
@@ -450,9 +460,9 @@ build_native_llvm() {
 	ninja -C "$NATIVE_LLVM_BUILD" llvm-driver
 }
 
-# --- stage 8/12: stage the C/C++ toolchain into the image ----------------------
+# --- stage 8/13: stage the C/C++ toolchain into the image ----------------------
 llvm_stage_image() {
-	log "stage 8/12: staging the C/C++ toolchain and libc configuration into the overlays"
+	log "stage 8/13: staging the C/C++ toolchain and libc configuration into the overlays"
 	local img="$LLVM_IMG"
 	mkdir -p "$img/user/bin/dev" "$img/none/dev/hello-world" \
 		"$img/$TOOLS/bin" "$img/$TOOLS/lib" \
@@ -567,9 +577,9 @@ int main() {
 EOF
 }
 
-# --- stage 10/12: stage rustc + the Rust sysroot into the image ----------------
+# --- stage 10/13: stage rustc + the Rust sysroot into the image ----------------
 rustc_stage_image() {
-	log "stage 10/12: staging rustc and the Rust sysroot into the rustc overlay"
+	log "stage 10/13: staging rustc and the Rust sysroot into the rustc overlay"
 	local rust_img="$RUSTC_IMG/user/lib/rust"
 	mkdir -p "$RUSTC_IMG/user/bin/dev" "$RUSTC_IMG/none/dev/hello-world" "$rust_img/bin" \
 		"$rust_img/lib/rustlib/$TARGET"
@@ -638,15 +648,6 @@ EOF
 }
 
 
-# --- stage 12/12: the archives -------------------------------------------------
-# The Linux tar that writes the archives is built with the new host toolchain.
-build_tar() {
-	log "stage 12/12: building motor-os-tar's tar and packaging archives"
-	run_motor_cargo build --release --locked --manifest-path "$TAR_SOURCE/Cargo.toml" \
-		--target-dir "$WORK/motor-os-tar-target" --bin tar
-	TAR="$WORK/motor-os-tar-target/release/tar"
-}
-
 main() {
 	local parse_status=0 out
 	parse_options "$@" || parse_status=$?
@@ -655,6 +656,8 @@ main() {
 		return "$parse_status"
 	}
 	[ "$PROVISION" = false ] || provision_host
+	# The last stage writes the archives with GNU tar and zstd.
+	toolchain_require_gnu_tar
 
 	if [ -e "$WORK" ]; then
 		log "removing previous build directory: $WORK"
@@ -665,9 +668,10 @@ main() {
 	out="$(dirname "$TOOLCHAIN_ROOT")"
 	log "building $TOOLCHAIN_NAME"
 	log "Rust: $RUST_REV; LLVM: $LLVM_REV; mlibc: $MLIBC_REV"
+	log "Motor OS: $MOTOR_OS_REV"
 	export PYTHONDONTWRITEBYTECODE=1
 
-	log "stage 2/12: building the Linux-host toolchain"
+	log "stage 2/13: building the Linux-host toolchain"
 	toolchain_build_host "$RUST"
 	toolchain_fetch_rust_analyzer "$RUST" "$TOOLCHAIN_PREFIX"
 	configure_cross_driver
@@ -677,14 +681,15 @@ main() {
 	build_cxx_runtimes
 	build_native_llvm
 	llvm_stage_image
-	log "stage 9/12: building native rustc, rustfmt, and clippy-driver"
+	log "stage 9/13: building native rustc, rustfmt, and clippy-driver"
 	toolchain_build_native_rustc "$RUST"
 	rustc_stage_image
-	log "stage 11/12: building and staging native rust-analyzer"
+	log "stage 11/13: building and staging native rust-analyzer"
 	toolchain_build_native_rust_analyzer "$RUST"
-	build_tar
-	build_motor_tools
-	toolchain_package "$TAR" "$out" "$TOOLCHAIN_NAME" "$TOOLCHAIN_IMAGES" "$TOOLCHAIN_PREFIX"
+	log "stage 12/13: building the development and image programs"
+	toolchain_build_programs
+	log "stage 13/13: packaging the archives"
+	toolchain_package "$out" "$TOOLCHAIN_NAME" "$TOOLCHAIN_IMAGES" "$TOOLCHAIN_PREFIX"
 	log "removing temporary build directory: $WORK"
 	rm -rf "$WORK"
 	log "built $TOOLCHAIN_NAME in $out"

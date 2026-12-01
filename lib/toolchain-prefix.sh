@@ -80,6 +80,10 @@ toolchain_validate_prefix() {
 	)" rust-analyzer-proc-macro-srv || return
 	[ "$(readlink -f "$("$prefix/bin/rustc" --print sysroot)")" = "$(readlink -f "$prefix")" ] ||
 		toolchain_die "installed rustc reports a different sysroot" || return
+	# Cargo without rustup starts rustc by its bare name, from any directory.
+	[ "$(readlink -f "$(cd / && PATH="$prefix/bin:$PATH" rustc --print sysroot)")" = \
+		"$(readlink -f "$prefix")" ] ||
+		toolchain_die "installed rustc run by its bare name reports a different sysroot" || return
 
 	probe="$(mktemp -d)"
 	printf 'pub fn motor_toolchain_probe() {}\n' > "$probe/probe.rs"

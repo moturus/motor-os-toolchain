@@ -30,3 +30,14 @@ rust-analyzer builds both use that copy.
 The URL patch drops benchmark and wasm-only test dependencies. The crates'
 own unit tests are not run by the build; Motor OS's installed-tool tests
 exercise them through the native rust-analyzer on a standard-image copy.
+
+## QuickJS-NG
+
+`quickjs-0.18.0-motor.patch` adapts the upstream `v0.18.0` tag to Motor OS:
+the platform layer in `quickjs-libc.c`, a helper in `cutils.h`, and EOF
+handling in the REPL. `versions.sh` names the tag and the commit it must
+resolve to. The build compiles the host `qjsc` from the unpatched clone,
+applies the patch to that clone, and regenerates the REPL bytecode with the
+host `qjsc`. To change the patch, edit a patched clone of the tag and write
+the result back with `git diff`; to move to a new release, rebase the patch
+and update `MOTOR_QUICKJS_VERSION` and `MOTOR_QUICKJS_REVISION`.

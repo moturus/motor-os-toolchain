@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The development programs of the native toolchain, built with the new
-# Linux-host toolchain and staged as overlays: Lorry, mdbg, the Linux imager,
+# Linux-host toolchain and staged as overlays: Lorry, packager, mdbg, the Linux imager,
 # the documentation site, and the configuration defaults from Motor OS; gix,
 # jj, Helix, rlc, and sed from their repositories; Lua and QuickJS-NG from
 # upstream releases. Javy and Wasmtime are in toolchain-wasm.sh. ripgrep, tar,

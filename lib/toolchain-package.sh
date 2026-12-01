@@ -112,7 +112,7 @@ toolchain_check_compiled_paths() (
 toolchain_validate_images() (
 	set -euo pipefail
 	local images="$1" name="${2:-}" path overlay
-	# Motor OS repackages a release with its own Lorry, mdbg, imager, and
+	# Motor OS repackages a release with its own Lorry, packager, mdbg, imager, and
 	# documentation; every other program must already be in the release.
 	# The standard image takes libc, rg, and tar; the installer skips them.
 	local overlays=(llvm rustc rust-analyzer libc rg tar

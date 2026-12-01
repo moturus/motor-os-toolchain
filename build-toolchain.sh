@@ -9,7 +9,7 @@
 # The sources are the moturus forks of Rust (with its LLVM and Cargo gitlinks)
 # and mlibc at the heads of the branches versions.sh names, the Motor runtime
 # crates from crates.io, and the programs that the native archive carries:
-# Lorry, mdbg, the Linux imager, and the documentation from Motor OS, the other
+# Lorry, packager, mdbg, the Linux imager, and the documentation from Motor OS, the other
 # development programs and the standard image's ripgrep, tar, and zstd from
 # repositories and releases of their own. --motor-os and --jj copy local
 # working trees for those sources.
@@ -43,7 +43,7 @@ and a .sha256 checksum file for each.
                archive and run the install.sh inside, which links it into
                rustup under its name and as x86_64-unknown-motor
   --motor-os PATH
-               take Lorry, mdbg, the imager, and the documentation from the
+               take Lorry, packager, mdbg, the imager, and the documentation from the
                working tree of this Motor OS checkout instead of cloning; the
                checkout is only read
   --jj PATH    take jj from the working tree of this checkout, including

@@ -92,7 +92,7 @@ parse_options() {
 TOOLCHAIN_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 . "$TOOLCHAIN_ROOT/versions.sh"
 . "$TOOLCHAIN_ROOT/patches/crates.sh"
-for helper in lib llvm bootstrap prefix host rust-analyzer patched-crates \
+for helper in lib llvm musl bootstrap prefix host rust-analyzer patched-crates \
 	native native-rust-analyzer programs wasm package; do
 	. "$TOOLCHAIN_ROOT/lib/toolchain-$helper.sh"
 done
@@ -118,6 +118,9 @@ TOOLCHAIN_IMAGES="$WORK/images"
 SYSROOT="$TOOLCHAIN_PREFIX/lib/rustlib/$TARGET/sysroot"
 STANDALONE_LLVM_BUILD="$WORK/llvm"
 STANDALONE_LLVM_BIN="$STANDALONE_LLVM_BUILD/bin"
+MUSL_SDK="$WORK/musl-sdk"
+MUSL_CC_PREFIX="$MUSL_SDK/bin/x86_64-buildroot-linux-musl"
+MUSL_LLVM_BUILD="$WORK/llvm-musl"
 B="$STANDALONE_LLVM_BIN"            # the compilers and tools of the C stages
 RUST_BUILD_DIR="$WORK/rust-build"
 BOOTSTRAP_CACHE="$WORK/bootstrap-cache"
@@ -144,7 +147,7 @@ run_motor_cargo() {
 
 # --- provisioning: everything that needs sudo happens first --------------------
 PACKAGES=(git build-essential clang cmake ninja-build meson python3 \
-	zlib1g-dev libssl-dev pkg-config curl tar zstd)
+	zlib1g-dev libssl-dev pkg-config curl tar zstd xz-utils file perl)
 
 provision_host() {
 	log "provisioning: checking required host packages and rustup"
@@ -184,6 +187,7 @@ RUST_SUBMODULES=(src/tools/cargo library/backtrace src/doc/book
 
 fetch_sources() {
 	log "stage 1/13: fetching the sources"
+	toolchain_fetch_musl_inputs
 	toolchain_fetch_branch "$MOTOR_RUST_REPOSITORY" "$MOTOR_RUST_BRANCH" "$RUST"
 	log "applying the pinned Rust jobserver dependency override"
 	git -C "$RUST" apply "$TOOLCHAIN_ROOT/patches/rust-jobserver.patch"
@@ -711,8 +715,11 @@ main() {
 	log "stage 12/13: building the development and image programs"
 	toolchain_build_programs
 	log "stage 13/13: packaging the archives"
-	toolchain_package "$out" "$TOOLCHAIN_NAME" "$TOOLCHAIN_IMAGES" "$TOOLCHAIN_PREFIX" \
+	toolchain_package "$WORK/dist" "$TOOLCHAIN_NAME" "$TOOLCHAIN_IMAGES" "$TOOLCHAIN_PREFIX" \
 		"$WORK/motor-inputs-v1"
+	"$TOOLCHAIN_ROOT/test-linux-portability.sh" \
+		"$WORK/dist/motor-toolchain-$TOOLCHAIN_NAME-x86_64-linux.tar.zst"
+	mv "$WORK/dist/"* "$out/"
 	if [ "$INSTALL" = true ]; then
 		log "installing the Linux-host toolchain from its archive"
 		toolchain_install_linux_archive "$out" "$TOOLCHAIN_NAME" "$WORK/install"

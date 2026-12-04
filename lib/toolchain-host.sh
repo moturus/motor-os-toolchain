@@ -26,7 +26,7 @@ toolchain_stage_host_tools() {
 # The LLVM tools and the cross wrappers go in first: the bootstrap's Motor
 # target compiles and links with them.
 toolchain_build_host() {
-	local rust="$1" llvm_version
+	local rust="$1" llvm_version musl_sysroot
 	toolchain_prepare_rust_analyzer || return
 	toolchain_build_standalone_llvm "$rust/src/llvm-project" "$STANDALONE_LLVM_BUILD" || return
 	llvm_version="$("$STANDALONE_LLVM_BIN/llvm-config" --version)" || return
@@ -41,10 +41,33 @@ toolchain_build_host() {
 	toolchain_log "running Rust stage-2 bootstrap (host and x86_64-unknown-motor)"
 	if ! (cd "$rust" && PYTHONDONTWRITEBYTECODE=1 \
 		MOTOR_RUST_ANALYZER_CARGO_CONFIG="$RUST_ANALYZER_CARGO_CONFIG" \
-		./x.py --config "$BOOTSTRAP_CONFIG" install --stage 2); then
+		./x.py --config "$BOOTSTRAP_CONFIG" install --stage 2 --skip cargo); then
 		toolchain_die "Rust bootstrap install failed"
 		return 1
 	fi
+	# Install only Cargo for musl. Its build scripts and proc macros still run on
+	# the GNU build host, and rustc keeps its GNU host triple and Motor sysroot.
+	musl_sysroot="$("$MUSL_CC_PREFIX-gcc" -print-sysroot)" || return
+	cp "$BOOTSTRAP_CONFIG" "$WORK/cargo-bootstrap.toml" || return
+	cat >> "$WORK/cargo-bootstrap.toml" <<EOF
+
+[target.x86_64-unknown-linux-musl]
+cc = "$MUSL_CC_PREFIX-gcc"
+cxx = "$MUSL_CC_PREFIX-g++"
+ar = "$MUSL_CC_PREFIX-ar"
+ranlib = "$MUSL_CC_PREFIX-ranlib"
+linker = "$MUSL_CC_PREFIX-gcc"
+crt-static = true
+musl-root = "$musl_sysroot"
+EOF
+	(cd "$rust" && ./x.py --config "$WORK/cargo-bootstrap.toml" \
+		--set build.cargo-native-static=true install --stage 2 \
+		--host x86_64-unknown-linux-musl --target x86_64-unknown-linux-musl cargo) || return
+	toolchain_configure_musl_llvm "$rust/src/llvm-project" || return
+	ninja -C "$MUSL_LLVM_BUILD" lld "${TOOLCHAIN_HOST_LLVM_TOOLS[@]}" || return
+	toolchain_stage_host_tools "$TOOLCHAIN_PREFIX" "$MUSL_LLVM_BUILD" "$CLANG_MAJOR" || return
+	# Bootstrap also installs llvm-objcopy under its rustc-facing name.
+	cp "$HOST_LLVM_TOOLS/llvm-objcopy" "$HOST_LLVM_TOOLS/rust-objcopy" || return
 	toolchain_log "validating installed Linux-host toolchain"
 	toolchain_validate_prefix "$TOOLCHAIN_PREFIX"
 }

@@ -20,16 +20,22 @@ toolchain_validate_standalone_llvm() {
 	done
 }
 
-toolchain_build_standalone_llvm() {
+toolchain_configure_llvm() {
 	local llvm="$1" build="$2"
-	toolchain_log "configuring standalone host LLVM/Clang/LLD"
+	shift 2
 	cmake -S "$llvm/llvm" -B "$build" \
 		-G "$MOTOR_STANDALONE_LLVM_GENERATOR" \
 		-DCMAKE_BUILD_TYPE="$MOTOR_STANDALONE_LLVM_BUILD_TYPE" \
 		-DLLVM_ENABLE_ASSERTIONS="$MOTOR_STANDALONE_LLVM_ASSERTIONS" \
 		-DLLVM_ENABLE_PROJECTS="$MOTOR_STANDALONE_LLVM_PROJECTS" \
 		-DLLVM_TARGETS_TO_BUILD="$MOTOR_LLVM_TARGETS" \
-		-DLLVM_INCLUDE_TESTS="$MOTOR_STANDALONE_LLVM_INCLUDE_TESTS" \
+		-DLLVM_INCLUDE_TESTS="$MOTOR_STANDALONE_LLVM_INCLUDE_TESTS" "$@"
+}
+
+toolchain_build_standalone_llvm() {
+	local llvm="$1" build="$2"
+	toolchain_log "configuring standalone host LLVM/Clang/LLD"
+	toolchain_configure_llvm "$llvm" "$build" \
 		-DCMAKE_C_COMPILER="$MOTOR_STANDALONE_LLVM_C_COMPILER" \
 		-DCMAKE_CXX_COMPILER="$MOTOR_STANDALONE_LLVM_CXX_COMPILER" || return
 	toolchain_log "building standalone host LLVM/Clang/LLD"

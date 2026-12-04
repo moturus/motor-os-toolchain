@@ -11,7 +11,17 @@
 # A repository may also be a local path; see "Changing the toolchain" in
 # README.md.
 
-MOTOR_TOOLCHAIN_RELEASE="5"
+MOTOR_TOOLCHAIN_RELEASE="6"
+
+# Build-only musl C/C++ SDK and the libraries used by the shipped LLVM tools.
+MOTOR_MUSL_SDK="x86-64--musl--stable-2025.08-1"
+MOTOR_MUSL_SDK_SHA256="09fca3aa89540f1b01b5f4210d488cbeb00f522044c53e9989b1dd8a38076912"
+MOTOR_ZLIB_VERSION="1.4"
+MOTOR_ZLIB_SHA256="02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584"
+MOTOR_ZSTD_VERSION="1.6.0"
+MOTOR_ZSTD_SHA256="2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8"
+MOTOR_LIBXML2_VERSION="2.15.4"
+MOTOR_LIBXML2_SHA256="98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821"
 
 # The Rust fork. Its gitlinks select LLVM, Cargo, and the other submodules.
 MOTOR_RUST_REPOSITORY="https://github.com/moturus/rust.git"

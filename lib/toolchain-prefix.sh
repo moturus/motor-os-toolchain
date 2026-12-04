@@ -20,7 +20,7 @@ toolchain_validate_rust_analyzer_version() {
 
 toolchain_validate_rust_lld() {
 	local prefix="$1" source destination
-	source="$STANDALONE_LLVM_BIN/lld"
+	source="$MUSL_LLVM_BUILD/bin/lld"
 	destination="$prefix/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld"
 	[ -f "$destination" ] && [ ! -L "$destination" ] && [ -x "$destination" ] ||
 		toolchain_die "installed toolchain lacks rust-lld: $destination" || return

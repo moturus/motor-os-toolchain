@@ -98,7 +98,7 @@ on Linux and `tar` on Motor OS read each other's archives.
 | Archive | Contents | Used by |
 |---|---|---|
 | `motor-toolchain-<name>-x86_64-linux.tar.zst` | `install.sh` and `toolchain/`, the Linux-host toolchain | Linux cross builds: the Motor OS repository, programs built beside it, third parties |
-| `motor-toolchain-<name>.tar.zst` | `install.sh` and `images/`, the native toolchain files | the Motor OS imager on Linux, and a user of a running Motor OS VM |
+| `motor-toolchain-<name>.tar.zst` | `install.sh`, the native toolchain files in `images/`, and the build record `motor-inputs-v1` | the Motor OS imager on Linux, and a user of a running Motor OS VM |
 
 The host installer looks for rustup on `PATH`, then in `$CARGO_HOME/bin`
 (normally `~/.cargo/bin`). To install rustup without selecting a default
@@ -170,13 +170,15 @@ The installer adds `/user/bin/dev` once to the console and SSH PATH settings
 and asks for a reboot. `/user/cfg/cargo/config.toml` supplies shared C/C++
 target defaults for Cargo and Lorry. Reinstallation preserves that file.
 
-For changes to Lorry, mdbg, the imager, or the documentation,
-`make toolchain-archive BUILD=release` in the Motor OS checkout repackages
-the native archive: it replaces those payloads in the release and keeps the
-compilers and every other development program. It uses `toolchain_package`
-from this checkout and writes only under Motor OS's `build/` directory.
-Tests always repackage current payloads; the packager consumes the
-disposable input trees supplied by both callers.
+`make toolchain-archive BUILD=release` in Motor OS reuses the native archive
+when its payloads match. For Lorry, packager, mdbg, and the Linux imager,
+`motor-inputs-v1` records the build-input digest alongside the executable
+digest. This lets the same sources built in a different directory reuse the
+released executable. Custom compiler overrides and archives without a matching
+record use the executable bytes for comparison.
+
+When a payload changes, Motor OS uses `toolchain_package` from this checkout
+to build an updated archive under its own `build/` directory.
 
 ## The development and image programs
 

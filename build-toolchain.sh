@@ -711,7 +711,8 @@ main() {
 	log "stage 12/13: building the development and image programs"
 	toolchain_build_programs
 	log "stage 13/13: packaging the archives"
-	toolchain_package "$out" "$TOOLCHAIN_NAME" "$TOOLCHAIN_IMAGES" "$TOOLCHAIN_PREFIX"
+	toolchain_package "$out" "$TOOLCHAIN_NAME" "$TOOLCHAIN_IMAGES" "$TOOLCHAIN_PREFIX" \
+		"$WORK/motor-inputs-v1"
 	if [ "$INSTALL" = true ]; then
 		log "installing the Linux-host toolchain from its archive"
 		toolchain_install_linux_archive "$out" "$TOOLCHAIN_NAME" "$WORK/install"

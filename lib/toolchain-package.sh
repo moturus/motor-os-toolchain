@@ -161,11 +161,11 @@ toolchain_validate_images() (
 
 # Explicit inputs let the main repository repackage a release with its own
 # payloads, without a compiler build or writes to the release directory.
-# PREFIX adds the host archive.
+# PREFIX adds the host archive. INPUTS is the optional native build record.
 # Both input trees are disposable and are consumed after validation.
 toolchain_package() (
 	set -euo pipefail
-	local out="$1" name="$2" images="$3" prefix="${4:-}" stage package
+	local out="$1" name="$2" images="$3" prefix="${4:-}" inputs="${5:-}" stage package
 	[[ "$name" =~ ^x86_64-unknown-motor-[0-9][0-9A-Za-z.-]*$ ]] || {
 		echo "toolchain: invalid release name: $name" >&2; exit 1;
 	}
@@ -188,6 +188,9 @@ toolchain_package() (
 	toolchain_render_native_install "$name" > "$stage/$package/install.sh"
 	chmod 0755 "$stage/$package/install.sh"
 	toolchain_check_compiled_paths "$stage/$package/install.sh"
+	if [ -n "$inputs" ]; then
+		install -m 644 "$inputs" "$stage/$package/motor-inputs-v1"
+	fi
 	if [ -n "$prefix" ]; then
 		mkdir "$stage/$package-x86_64-linux"
 		mv "$prefix" "$stage/$package-x86_64-linux/toolchain"
@@ -207,8 +210,8 @@ toolchain_package() (
 
 # The same entry point is used by make toolchain-archive.
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
-	if [ "$#" -lt 3 ] || [ "$#" -gt 4 ]; then
-		echo "usage: $0 OUTPUT NAME IMAGES [HOST_PREFIX]" >&2
+	if [ "$#" -lt 3 ] || [ "$#" -gt 5 ]; then
+		echo "usage: $0 OUTPUT NAME IMAGES [HOST_PREFIX [MOTOR_INPUTS]]" >&2
 		exit 2
 	fi
 	toolchain_package "$@"

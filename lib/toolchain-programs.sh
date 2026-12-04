@@ -150,6 +150,9 @@ toolchain_build_motor_programs() {
 		{ toolchain_die "the staged Lorry lacks the compiler identities"; return 1; }
 	mkdir -p "$overlay/user/lib/imager"
 	install -m 755 -s "$build/imager/release/imager" "$overlay/user/lib/imager/imager"
+	bash "$TOOLCHAIN_ROOT/lib/toolchain-motor-inputs.sh" "$MOTOR_SOURCE" "$build" release \
+		"$WORK/motor-inputs-v1" "$overlay/user/bin/dev/"{lorry,packager,mdbg} \
+		"$overlay/user/lib/imager/imager"
 }
 
 # Motor OS's launchers, documentation site, and configuration defaults.

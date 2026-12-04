@@ -57,6 +57,8 @@ cxx = "$MUSL_CC_PREFIX-g++"
 ar = "$MUSL_CC_PREFIX-ar"
 ranlib = "$MUSL_CC_PREFIX-ranlib"
 linker = "$MUSL_CC_PREFIX-gcc"
+# rustc passes -nodefaultlibs, but GCC-built curl objects need libgcc for __popcountdi2.
+rustflags = ["-Clink-arg=-lgcc"]
 crt-static = true
 musl-root = "$musl_sysroot"
 EOF

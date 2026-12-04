@@ -179,6 +179,20 @@ provision_host() {
 	fi
 }
 
+require_host_build_tools() {
+	local tool missing=()
+	for tool in cmake ninja meson make python3 perl git curl xz readelf \
+		"$MOTOR_STANDALONE_LLVM_C_COMPILER" "$MOTOR_STANDALONE_LLVM_CXX_COMPILER"; do
+		command -v "$tool" >/dev/null || missing+=("$tool")
+	done
+	[ "${#missing[@]}" -eq 0 ] && return 0
+
+	if [ "$PROVISION" = true ]; then
+		die "host build tools missing from PATH after --provision: ${missing[*]}. Check their installation and PATH."
+	fi
+	die "missing host build tools: ${missing[*]}. Install them or rerun with --provision on Ubuntu."
+}
+
 # --- stage 1/13: the sources ---------------------------------------------------
 # Bootstrap does not update submodules (submodules = false); these are the ones
 # it needs besides LLVM, whose repository versions.sh selects explicitly.
@@ -685,6 +699,7 @@ main() {
 	[ "$INSTALL" = false ] || toolchain_require_rustup ||
 		die '--install needs rustup: install it first, or add --provision'
 
+	require_host_build_tools
 	if [ -e "$WORK" ]; then
 		log "removing previous build directory: $WORK"
 		rm -rf "$WORK"

@@ -65,10 +65,10 @@ writes the two archives and a checksum file for each next to the checkout,
 and removes `build/`:
 
 ```text
-../motor-toolchain-x86_64-unknown-motor-1.99.1-6-x86_64-linux.tar.zst
-../motor-toolchain-x86_64-unknown-motor-1.99.1-6-x86_64-linux.tar.zst.sha256
-../motor-toolchain-x86_64-unknown-motor-1.99.1-6.tar.zst
-../motor-toolchain-x86_64-unknown-motor-1.99.1-6.tar.zst.sha256
+../motor-toolchain-x86_64-unknown-motor-1.99.1-7-x86_64-linux.tar.zst
+../motor-toolchain-x86_64-unknown-motor-1.99.1-7-x86_64-linux.tar.zst.sha256
+../motor-toolchain-x86_64-unknown-motor-1.99.1-7.tar.zst
+../motor-toolchain-x86_64-unknown-motor-1.99.1-7.tar.zst.sha256
 ```
 
 A build replaces earlier archives of the same name there. With this checkout
@@ -110,7 +110,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
 . "$HOME/.cargo/env"
 ```
 
-The examples below use release `x86_64-unknown-motor-1.99.1-6`; substitute
+The examples below use release `x86_64-unknown-motor-1.99.1-7`; substitute
 the name of the release you built throughout. On Linux, extraction with
 GNU tar requires `zstd` on `PATH`.
 
@@ -121,9 +121,9 @@ and install the Linux-host archive there:
 
 ```sh
 cd ..
-sha256sum -c motor-toolchain-x86_64-unknown-motor-1.99.1-6-x86_64-linux.tar.zst.sha256
-tar -xaf motor-toolchain-x86_64-unknown-motor-1.99.1-6-x86_64-linux.tar.zst
-motor-toolchain-x86_64-unknown-motor-1.99.1-6-x86_64-linux/install.sh
+sha256sum -c motor-toolchain-x86_64-unknown-motor-1.99.1-7-x86_64-linux.tar.zst.sha256
+tar -xaf motor-toolchain-x86_64-unknown-motor-1.99.1-7-x86_64-linux.tar.zst
+motor-toolchain-x86_64-unknown-motor-1.99.1-7-x86_64-linux/install.sh
 ```
 
 If you obtained the archives separately, start in the directory containing
@@ -134,7 +134,7 @@ the Linux-host archive and its checksum file, and omit `cd ..`.
 `--prefix DIR`, replacing an earlier installation there, and runs
 `rustup toolchain link <name> <directory>`. The unpacked archive can be
 deleted afterwards. A `rust-toolchain.toml` with
-`channel = "x86_64-unknown-motor-1.99.1-6"` then selects it.
+`channel = "x86_64-unknown-motor-1.99.1-7"` then selects it.
 
 The installer links the same directory a second time under the target's name
 alone, `x86_64-unknown-motor`. That name always selects the Motor toolchain
@@ -144,7 +144,7 @@ the current toolchain name it in their `rust-toolchain.toml`: Motor OS and
 
 The native archive is a separate file on the Linux build host; installing
 the Linux-host archive does not transfer it into a VM. First copy
-`motor-toolchain-x86_64-unknown-motor-1.99.1-6.tar.zst` from the build output
+`motor-toolchain-x86_64-unknown-motor-1.99.1-7.tar.zst` from the build output
 directory into `/user/` in the Motor OS VM using your file-transfer setup.
 Then run the following commands inside the VM as Interactive. The native
 `install.sh` installs commands in `/user/bin/dev` and libraries in `/user/lib`:
@@ -152,8 +152,8 @@ Then run the following commands inside the VM as Interactive. The native
 ```sh
 mkdir /user/toolchain
 cd /user/toolchain
-tar -x -f /user/motor-toolchain-x86_64-unknown-motor-1.99.1-6.tar.zst
-motor-toolchain-x86_64-unknown-motor-1.99.1-6/install.sh
+tar -x -f /user/motor-toolchain-x86_64-unknown-motor-1.99.1-7.tar.zst
+motor-toolchain-x86_64-unknown-motor-1.99.1-7/install.sh
 ```
 
 Use an empty extraction directory; if `/user/toolchain` already exists,
@@ -209,6 +209,12 @@ The guest installer puts both commands in `/user/bin/dev`. Motor OS preserves
 the jj overlay when it repackages a release. The Linux archive supplies the
 cross compiler used to build these programs.
 
+Lorry and gix use `/user/bin/curl` for HTTPS on Motor OS. The Motor OS image
+build supplies that executable. After building host Cargo, the toolchain
+fetches curl's locked dependencies into the host Cargo cache. The selected
+Motor OS checkout's `src/bin/curl/Cargo.lock` pins `moturus/aws-lc-rs`, and
+its `aws-lc-sys/aws-lc` submodule pins the C library in `moturus/aws-lc`.
+
 The repositories are built at the heads of the branches `versions.sh` names,
 with their own lockfiles. Javy's and Wasmtime's overlays record the commit
 that was built in `/user/lib/javy/sources.txt` and
@@ -236,7 +242,7 @@ test on another host, copy the test script and the original release archive,
 then run:
 
 ```sh
-./test-linux-portability.sh motor-toolchain-x86_64-unknown-motor-1.99.1-6-x86_64-linux.tar.zst
+./test-linux-portability.sh motor-toolchain-x86_64-unknown-motor-1.99.1-7-x86_64-linux.tar.zst
 ```
 
 The test also accepts an installed toolchain directory. It requires Bash,
@@ -247,7 +253,7 @@ The host toolchain is a rustup toolchain directory, laid out the way Rust
 lays out its own:
 
 ```text
-x86_64-unknown-motor-1.99.1-6/
+x86_64-unknown-motor-1.99.1-7/
   bin/                                          rustc, rustdoc, cargo, cargo-clippy,
                                                 clippy-driver, rustfmt, cargo-fmt,
                                                 rust-analyzer

@@ -714,6 +714,9 @@ main() {
 
 	log "stage 2/13: building the Linux-host toolchain"
 	toolchain_build_host "$RUST"
+	# Native Lorry and gix use the image's curl. Cache its locked TLS provider
+	# for the Motor OS image build using the freshly built host Cargo.
+	(cd "$MOTOR_SOURCE/src/bin/curl" && run_motor_cargo fetch --locked --target "$TARGET")
 	toolchain_fetch_rust_analyzer "$RUST" "$TOOLCHAIN_PREFIX"
 	configure_cross_driver
 	build_shim

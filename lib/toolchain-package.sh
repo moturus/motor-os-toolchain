@@ -8,6 +8,40 @@
 # reduced to executable or not.
 TOOLCHAIN_TAR_FORMAT=(--format=gnu --sort=name --mtime=@0 --owner=0 --group=0
 	--numeric-owner --mode=a=rX,u+w --hard-dereference)
+. "$(dirname "${BASH_SOURCE[0]}")/toolchain-check-paths.sh"
+
+# The upstream installer records absolute file names for its uninstaller.
+# The distributed prefix can move at extraction, installation or afterwards.
+toolchain_relocate_rust_manifests() (
+	set -euo pipefail
+	local prefix="$1" directory="$1/lib/rustlib" file entry path
+	[ -f "$directory/components" ] || return 0
+	for file in "$directory"/manifest-*; do
+		while IFS= read -r entry; do
+			path=${entry#*:}
+			case "$entry" in file:*|dir:*) ;; *)
+				echo "toolchain: unexpected Rust install manifest entry in $file: $entry" >&2; return 1 ;;
+			esac
+			path=${path#"$prefix/"}
+			case "/$path/" in */../*|*//*)
+				echo "toolchain: invalid installed path in $file: $entry" >&2; return 1 ;;
+			esac
+			printf '%s:%s\n' "${entry%%:*}" "$path" || return
+		done < "$file" > "$file.tmp" || return
+		mv "$file.tmp" "$file" || return
+	done
+	file="$directory/uninstall.sh"
+	# Resolve a relative invocation (including paths with spaces) before
+	# changing to the root of the relative manifest entries.
+	if ! grep -Fxq 'cd "$src_dir/../.." || exit 1' "$file"; then
+		awk '/^src_dir=/ {
+			print "src_dir=\"$(abs_path \"$(dirname \"$0\")\")\" || exit 1"
+			print "cd \"$src_dir/../..\" || exit 1"; found++; next
+		} { print } END { exit found != 1 }' "$file" > "$file.tmp" || return 1
+		chmod --reference="$file" "$file.tmp" && mv "$file.tmp" "$file" || return
+	fi
+	rm -f "$directory/install.log"
+)
 
 toolchain_require_gnu_tar() {
 	tar --version 2>/dev/null | grep -q '^tar (GNU tar)' ||
@@ -165,7 +199,8 @@ toolchain_validate_images() (
 # Both input trees are disposable and are consumed after validation.
 toolchain_package() (
 	set -euo pipefail
-	local out="$1" name="$2" images="$3" prefix="${4:-}" inputs="${5:-}" stage package
+	local out="$1" name="$2" images="$3" prefix="${4:-}" inputs="${5:-}" stage package tree encoder
+	local -a roots=("${TOOLCHAIN_ROOT:-}" "${WORK:-}" "${MOTOR_SOURCE:-}" "${MOTOR_CHECKOUT:-}" "${JJ_CHECKOUT:-}" "${JAVY_CHECKOUT:-}")
 	[[ "$name" =~ ^x86_64-unknown-motor-[0-9][0-9A-Za-z.-]*$ ]] || {
 		echo "toolchain: invalid release name: $name" >&2; exit 1;
 	}
@@ -173,6 +208,8 @@ toolchain_package() (
 	images="$(realpath "$images")"
 	toolchain_validate_images "$images" "$name"
 	if [ -n "$prefix" ]; then
+		prefix="$(realpath "$prefix")"
+		toolchain_relocate_rust_manifests "$prefix" || return
 		toolchain_check_compiled_paths "$prefix"
 		[ ! -e "$prefix/lib/rustlib/x86_64-unknown-motor/sysroot/devtools" ] || {
 			echo 'toolchain: obsolete cross-sysroot layout' >&2; exit 1;
@@ -183,8 +220,24 @@ toolchain_package() (
 	stage="$(mktemp -d "$out/.package.XXXXXX")"
 	trap 'rm -rf "$stage"' EXIT
 	package="motor-toolchain-$name"
+	if [ -n "$prefix" ] && [ -x "$prefix/libexec/motor-zstd" ]; then
+		# PREFIX moves into the host archive's staging tree below.
+		encoder="$stage/$package-x86_64-linux/toolchain/libexec/motor-zstd"
+	else
+		encoder="$(MAKEFLAGS= rustc --print sysroot)/libexec/motor-zstd"
+		if [ ! -x "$encoder" ]; then
+			# Older host installations lack the encoder. Build the binary from
+			# the tar dependency already fetched for this Motor OS checkout.
+			local motor="${MOTOR_OS_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../motor-os}"
+			cargo build --quiet --offline --locked --release --manifest-path "$motor/src/bin/packager/Cargo.toml" \
+				-p motor-os-tar --bin zstd --target x86_64-unknown-linux-gnu --target-dir "$stage/encoder" || return
+			encoder="$stage/encoder/x86_64-unknown-linux-gnu/release/zstd"
+		fi
+	fi
+	roots+=("$images" "$prefix")
+	toolchain_check_host_paths "$images" "${roots[@]}" || return
+	[ -z "$prefix" ] || toolchain_check_host_paths "$prefix" "${roots[@]}" || return
 	mkdir "$stage/$package"
-	mv "$images" "$stage/$package/images"
 	toolchain_render_native_install "$name" > "$stage/$package/install.sh"
 	chmod 0755 "$stage/$package/install.sh"
 	toolchain_check_compiled_paths "$stage/$package/install.sh"
@@ -193,15 +246,20 @@ toolchain_package() (
 	fi
 	if [ -n "$prefix" ]; then
 		mkdir "$stage/$package-x86_64-linux"
-		mv "$prefix" "$stage/$package-x86_64-linux/toolchain"
 		toolchain_render_linux_install "$name" > "$stage/$package-x86_64-linux/install.sh"
 		chmod 0755 "$stage/$package-x86_64-linux/install.sh"
 	fi
+	# Validate both complete trees before either archive or checksum is published.
+	for tree in "$stage"/motor-toolchain-*; do
+		toolchain_check_host_paths "$tree" "${roots[@]}" || return
+	done
+	mv "$images" "$stage/$package/images"
+	if [ -n "$prefix" ]; then mv "$prefix" "$stage/$package-x86_64-linux/toolchain"; fi
 	for package in "$stage"/motor-toolchain-*; do
 		package="${package##*/}"
 		printf 'toolchain: writing archive %s\n' "$out/$package.tar.zst" >&2
-		tar --create --zstd --file "$stage/$package.tar.zst" "${TOOLCHAIN_TAR_FORMAT[@]}" \
-			-C "$stage" "$package"
+		tar --create --file - "${TOOLCHAIN_TAR_FORMAT[@]}" -C "$stage" "$package" |
+			"$encoder" -3 -c > "$stage/$package.tar.zst" || return
 		printf 'toolchain: computing sha256 checksum for %s\n' "$package.tar.zst" >&2
 		(cd "$stage" && sha256sum "$package.tar.zst" > "$package.tar.zst.sha256")
 		mv "$stage/$package.tar.zst" "$stage/$package.tar.zst.sha256" "$out/"

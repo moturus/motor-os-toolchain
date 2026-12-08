@@ -36,6 +36,13 @@ toolchain_download() {
 	mv "$output.part" "$output"
 }
 
+toolchain_unpack_input() {
+	local url="$1" digest="$2" directory="$3" archive="$WORK/${1##*/}"
+	toolchain_download "$url" "$digest" "$archive" || return
+	mkdir -p "$directory" || return
+	tar -xf "$archive" --strip-components=1 -C "$directory"
+}
+
 toolchain_fetch_lua() {
 	local name="lua-$MOTOR_LUA_VERSION"
 	toolchain_log "fetching Lua $MOTOR_LUA_VERSION"
@@ -77,17 +84,18 @@ toolchain_fetch_jj() {
 toolchain_fetch_program_sources() {
 	local name repository branch
 	mkdir -p "$PROGRAM_SOURCES" || return
-	for name in GIX HELIX RLC SED JAVY WASMTIME RIPGREP TAR; do
+	for name in GIX HELIX RLC SED WASMTIME RIPGREP TAR; do
 		repository="MOTOR_${name}_REPOSITORY"
 		branch="MOTOR_${name}_BRANCH"
 		toolchain_fetch_branch "${!repository}" "${!branch}" \
 			"$PROGRAM_SOURCES/${name,,}" || return
 	done
+	toolchain_fetch_javy || return
 	toolchain_fetch_jj || return
 	toolchain_check_gitoxide || return
 	toolchain_fetch_lua || return
 	toolchain_fetch_quickjs || return
-	toolchain_fetch_javy_plugin
+	toolchain_fetch_wasi_inputs
 }
 
 # Both shipped clients must use the same revision of the Motor gitoxide fork.
@@ -119,26 +127,46 @@ toolchain_install_program() {
 # so its own programs and gix keep the section.
 TOOLCHAIN_KEEP_IDENTITY=(--keep-section=.comment)
 
-# Lorry and mdbg for Motor OS and the imager for Linux hosts, with the
+# Cargo hashes absolute paths for local dependencies outside a standalone crate.
+# Give each build the same path to its own checkout. Remap rustc's physical
+# working directory too, so it stays out of debug information.
+toolchain_standalone_cargo() (
+	local crate=$1 command=$2
+	shift 2
+	cd "$MOTOR_SOURCE/$crate" || return
+	cargo "$command" --manifest-path "/proc/self/fd/8/$crate/Cargo.toml" \
+		--config 'build.dep-info-basedir="/proc/self/fd/8"' -Zprofile-rustflags \
+		--config 'profile.release.rustflags=["-Zremap-cwd-prefix=."]' "$@"
+) 8<"$MOTOR_SOURCE"
+
+# Lorry, packager and mdbg for Motor OS and the imager for Linux hosts, with the
 # lockfiles of the Motor OS sources. Each builds in its own directory, where
 # Cargo finds the crate's configuration.
 toolchain_build_motor_programs() {
 	local build="$PROGRAM_BUILD" overlay="$TOOLCHAIN_IMAGES/motor"
+	local musl=x86_64-unknown-linux-musl imager_target=
 	toolchain_log "building Lorry, packager, mdbg, and the Linux imager from Motor OS"
-	(cd "$MOTOR_SOURCE/src/bin/lorry" &&
+	(cd "$MOTOR_SOURCE/src/bin/lorry" && toolchain_trim_cargo_paths &&
 		CARGO_TARGET_X86_64_UNKNOWN_MOTOR_LINKER="$SYSROOT/bin/motor-clang" \
 		cargo build --locked --release --target "$TARGET" --target-dir "$build/lorry")
-	(cd "$MOTOR_SOURCE/src/bin/packager" &&
+	(toolchain_trim_cargo_paths &&
 		CARGO_TARGET_X86_64_UNKNOWN_MOTOR_LINKER="$SYSROOT/bin/motor-clang" \
-		cargo build --locked --release --target "$TARGET" --target-dir "$build/packager" --bin packager)
-	(cd "$MOTOR_SOURCE/src/sys/tools/mdbg" &&
+		toolchain_standalone_cargo src/bin/packager build --locked --release --target "$TARGET" --target-dir "$build/packager" --bin packager)
+	(cd "$MOTOR_SOURCE/src/sys/tools/mdbg" && toolchain_trim_cargo_paths &&
+		CARGO_TARGET_X86_64_UNKNOWN_MOTOR_LINKER="$SYSROOT/bin/motor-clang" \
 		cargo build --locked --release --target "$TARGET" --target-dir "$build/mdbg")
-	# Statically linked, so that the imager runs on other Linux hosts. Only
-	# the final link gets crt-static; proc macros cannot. Static glibc warns
-	# about NSS functions in std that the imager never uses.
-	(cd "$MOTOR_SOURCE/src/imager" &&
-		cargo rustc --locked --release --target-dir "$build/imager" --bin imager -- \
-			-C target-feature=+crt-static -A linker-messages)
+	if [ -f "$TOOLCHAIN_PREFIX/lib/rustlib/$musl/lib/self-contained/libc.a" ]; then
+		CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="$HOST_LLVM_TOOLS/ld.lld" \
+			toolchain_standalone_cargo src/imager build --locked --release --target "$musl" --target-dir "$build/imager" \
+				-Ztrim-paths --config 'profile.release.trim-paths="all"' --bin imager
+		imager_target="$musl"
+	else
+		# Standalone packaging tests can select an earlier installed toolchain.
+		(toolchain_trim_cargo_paths &&
+			CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$HOST_LLVM_TOOLS/clang" \
+			toolchain_standalone_cargo src/imager rustc --locked --release --target-dir "$build/imager" \
+			--bin imager -- -C target-feature=+crt-static -A linker-messages)
+	fi
 	toolchain_install_program "$build/lorry/$TARGET/release/lorry" \
 		"$overlay/user/bin/dev/lorry" "${TOOLCHAIN_KEEP_IDENTITY[@]}"
 	toolchain_install_program "$build/packager/$TARGET/release/packager" \
@@ -148,11 +176,16 @@ toolchain_build_motor_programs() {
 	"$HOST_LLVM_TOOLS/llvm-readelf" -p .comment "$overlay/user/bin/dev/lorry" |
 		grep -q 'rustc version' ||
 		{ toolchain_die "the staged Lorry lacks the compiler identities"; return 1; }
-	mkdir -p "$overlay/user/lib/imager"
-	install -m 755 -s "$build/imager/release/imager" "$overlay/user/lib/imager/imager"
-	bash "$TOOLCHAIN_ROOT/lib/toolchain-motor-inputs.sh" "$MOTOR_SOURCE" "$build" release \
+	toolchain_install_program "$build/imager/${imager_target:+$imager_target/}release/imager" "$overlay/user/lib/imager/imager"
+	# The input writer distinguishes caller overrides from the recipe itself.
+	(
+	if [ "${MOTOR_BUILD_ENVIRONMENT:-}" = true ]; then
+		unset CC CXX CC_x86_64_unknown_{linux_gnu,motor} CXX_x86_64_unknown_{linux_gnu,motor} \
+			CARGO_TARGET_X86_64_UNKNOWN_{LINUX_GNU,MOTOR}_LINKER CARGO_PROFILE_RELEASE_TRIM_PATHS
+	fi
+	MOTOR_IMAGER_TARGET="$imager_target" bash "$TOOLCHAIN_ROOT/lib/toolchain-motor-inputs.sh" "$MOTOR_SOURCE" "$build" release \
 		"$WORK/motor-inputs-v1" "$overlay/user/bin/dev/"{lorry,packager,mdbg} \
-		"$overlay/user/lib/imager/imager"
+		"$overlay/user/lib/imager/imager")
 }
 
 # Motor OS's launchers, documentation site, and configuration defaults.
@@ -262,6 +295,7 @@ toolchain_build_sed() {
 	toolchain_log "building sed"
 	# One codegen unit, as sed's Cargo.toml suggests: smaller, and no slower.
 	(cd "$PROGRAM_SOURCES/sed" && CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+		CARGO_TARGET_X86_64_UNKNOWN_MOTOR_LINKER="$SYSROOT/bin/motor-clang" \
 		cargo build --locked --release --target "$TARGET" --target-dir "$target")
 	toolchain_install_program "$target/$TARGET/release/sed" \
 		"$TOOLCHAIN_IMAGES/sed/user/bin/dev/sed"
@@ -278,7 +312,7 @@ toolchain_build_ripgrep() {
 }
 
 toolchain_build_tar() {
-	local target="$PROGRAM_BUILD/tar" tool
+	local target="$PROGRAM_BUILD/tar" tool musl=x86_64-unknown-linux-musl
 	toolchain_log "building tar and zstd"
 	(cd "$PROGRAM_SOURCES/tar" &&
 		cargo build --locked --release --target "$TARGET" --target-dir "$target")
@@ -286,6 +320,10 @@ toolchain_build_tar() {
 		toolchain_install_program "$target/$TARGET/release/$tool" \
 			"$TOOLCHAIN_IMAGES/tar/user/bin/$tool"
 	done
+	(cd "$PROGRAM_SOURCES/tar" && CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="$HOST_LLVM_TOOLS/ld.lld" \
+		cargo build --locked --release --target "$musl" --target-dir "$target" --bin zstd \
+			-Ztrim-paths --config 'profile.release.trim-paths="all"')
+	toolchain_install_program "$target/$musl/release/zstd" "$TOOLCHAIN_PREFIX/libexec/motor-zstd"
 }
 
 # An end-to-end native C program: motor-clang compiles for the cross sysroot,
@@ -318,7 +356,7 @@ toolchain_build_quickjs() {
 	mkdir -p "$build"
 	# Bytecode belongs to this engine revision. Its host compiler is built
 	# from the unpatched source, then compiles the patched REPL.
-	(cd "$source" && cc -D_GNU_SOURCE qjsc.c "${sources[@]}" -lm -ldl -pthread \
+	(cd "$source" && "$CC" -D_GNU_SOURCE qjsc.c "${sources[@]}" -lm -ldl -pthread \
 		-o "$build/host-qjsc")
 	git -C "$source" apply --check "$patch"
 	git -C "$source" apply "$patch"

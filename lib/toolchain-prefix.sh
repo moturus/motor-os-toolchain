@@ -46,7 +46,9 @@ toolchain_validate_prefix() {
 	[ -d "$prefix/lib/rustlib/src/rust/library" ] ||
 		toolchain_die "installed toolchain lacks rust-src: $prefix" || return
 	toolchain_validate_rust_lld "$prefix" || return
-	for target in x86_64-unknown-linux-gnu x86_64-unknown-motor; do
+	[ -f "$prefix/lib/rustlib/x86_64-unknown-linux-musl/lib/self-contained/libc.a" ] ||
+		toolchain_die "installed toolchain lacks the musl C runtime" || return
+	for target in x86_64-unknown-linux-gnu x86_64-unknown-linux-musl x86_64-unknown-motor; do
 		[ -n "$(find "$prefix/lib/rustlib/$target/lib" -maxdepth 1 \
 			-type f -name 'libcore-*.rlib' -print -quit 2>/dev/null)" ] ||
 			toolchain_die "installed toolchain lacks core for $target" || return
@@ -87,7 +89,7 @@ toolchain_validate_prefix() {
 
 	probe="$(mktemp -d)"
 	printf 'pub fn motor_toolchain_probe() {}\n' > "$probe/probe.rs"
-	for target in x86_64-unknown-linux-gnu x86_64-unknown-motor; do
+	for target in x86_64-unknown-linux-gnu x86_64-unknown-linux-musl x86_64-unknown-motor; do
 		if ! "$prefix/bin/rustc" --crate-type rlib --target "$target" \
 			-o "$probe/probe-$target.rlib" "$probe/probe.rs"; then
 			rm -rf "$probe"

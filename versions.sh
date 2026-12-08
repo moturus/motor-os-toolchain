@@ -31,6 +31,10 @@ MOTOR_LLVM_REPOSITORY="https://github.com/moturus/llvm-project.git"
 # Rust bootstrap's channel: the compilers report version 1.99.1-dev.
 MOTOR_RUST_CHANNEL="dev"
 
+# Rust and Clippy use the Motor jobserver fallback during native codegen.
+MOTOR_JOBSERVER_REPOSITORY="https://github.com/moturus/jobserver-rs.git"
+MOTOR_JOBSERVER_BRANCH="wasm-jobserver-fix"
+
 MOTOR_MLIBC_REPOSITORY="https://github.com/moturus/mlibc.git"
 MOTOR_MLIBC_BRANCH="motor-os-rustc"
 
@@ -62,17 +66,14 @@ MOTOR_JAVY_BRANCH="motor-9.1.0"
 MOTOR_WASMTIME_REPOSITORY="https://github.com/moturus/wasmtime.git"
 MOTOR_WASMTIME_BRANCH="motor-50.0.0"
 
-# Upstream releases, checked against these digests and this revision. Javy's
-# default plugin is the one upstream publishes for the fork's Javy version;
-# the fork's motor-build.sh checks the same digest.
+# Upstream inputs for Lua, QuickJS and the C code of Javy's WASI plugin.
 MOTOR_LUA_VERSION="5.4.8"
 MOTOR_LUA_SHA256="4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae"
 MOTOR_QUICKJS_REPOSITORY="https://github.com/quickjs-ng/quickjs.git"
 MOTOR_QUICKJS_VERSION="0.18.0"
 MOTOR_QUICKJS_REVISION="d7215b0ad3fc2c562e8317fd9bca058fd4863804"
-MOTOR_JAVY_PLUGIN_URL="https://github.com/bytecodealliance/javy/releases/download/v9.1.0/plugin.wasm.gz"
-MOTOR_JAVY_PLUGIN_GZ_SHA256="dc237a6fb9c7e58423456a12fc3c4e7a97d9d1eeb91b89ca73db76b78ae95e83"
-MOTOR_JAVY_PLUGIN_SHA256="180230f9346dc4b7d7139791280c9f4da09b2292eef751a3d35ae80154d88350"
+MOTOR_WASI_SDK_VERSION="24.0"
+MOTOR_WASI_SDK_SHA256="c6c38aab56e5de88adf6c1ebc9c3ae8da72f88ec2b656fb024eda8d4167a0bc5"
 
 MOTOR_LLVM_TARGETS="X86"
 

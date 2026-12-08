@@ -11,7 +11,7 @@
 # crates from crates.io, and the programs that the native archive carries:
 # Lorry, packager, mdbg, the Linux imager, and the documentation from Motor OS, the other
 # development programs and the standard image's ripgrep, tar, and zstd from
-# repositories and releases of their own. --motor-os and --jj copy local
+# repositories and releases of their own. --motor-os, --jj and --javy copy local
 # working trees for those sources.
 #
 # Every run starts from nothing: it fetches the sources into build/, builds
@@ -29,7 +29,7 @@ trap 'die "failed at line $LINENO"' ERR
 
 usage() {
 	cat << 'EOF'
-Usage: ./build-toolchain.sh [--provision] [--dev] [--install] [--motor-os PATH] [--jj PATH]
+Usage: ./build-toolchain.sh [--provision] [--dev] [--install] [--motor-os PATH] [--jj PATH] [--javy PATH]
 
 Build the Motor toolchain that versions.sh names, x86_64-unknown-motor-<Rust
 version>, and write next to this checkout (into its parent directory):
@@ -48,6 +48,8 @@ and a .sha256 checksum file for each.
                checkout is only read
   --jj PATH    take jj from the working tree of this checkout, including
                uncommitted port changes
+  --javy PATH  take Javy from the working tree of this checkout, including
+               uncommitted port changes
 
 The build fetches sources and crates from the network, works in build/, and
 removes it when done; a failed build leaves it for inspection.
@@ -60,6 +62,7 @@ parse_options() {
 	INSTALL=false
 	MOTOR_CHECKOUT=
 	JJ_CHECKOUT=
+	JAVY_CHECKOUT=
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
 			-h|--help) usage; return 2 ;;
@@ -84,6 +87,15 @@ parse_options() {
 					"$WORK/"*) die '--jj must be outside the disposable build directory' ;;
 				esac
 				shift 2 ;;
+			--javy)
+				[ "$#" -ge 2 ] || die '--javy requires a checkout path'
+				JAVY_CHECKOUT="$(realpath -e "$2")" || die "Javy checkout is missing: $2"
+				[ -e "$JAVY_CHECKOUT/.git" ] && [ -x "$JAVY_CHECKOUT/motor-build.sh" ] ||
+					die "not a Motor Javy checkout: $JAVY_CHECKOUT"
+				case "$JAVY_CHECKOUT/" in
+					"$WORK/"*) die '--javy must be outside the disposable build directory' ;;
+				esac
+				shift 2 ;;
 			*) usage >&2; die "unknown argument: $1" ;;
 		esac
 	done
@@ -92,7 +104,7 @@ parse_options() {
 TOOLCHAIN_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 . "$TOOLCHAIN_ROOT/versions.sh"
 . "$TOOLCHAIN_ROOT/patches/crates.sh"
-for helper in lib llvm musl bootstrap prefix host rust-analyzer patched-crates \
+for helper in lib build-paths llvm musl bootstrap prefix host rust-analyzer patched-crates \
 	native native-rust-analyzer programs wasm package; do
 	. "$TOOLCHAIN_ROOT/lib/toolchain-$helper.sh"
 done
@@ -119,7 +131,9 @@ SYSROOT="$TOOLCHAIN_PREFIX/lib/rustlib/$TARGET/sysroot"
 STANDALONE_LLVM_BUILD="$WORK/llvm"
 STANDALONE_LLVM_BIN="$STANDALONE_LLVM_BUILD/bin"
 MUSL_SDK="$WORK/musl-sdk"
-MUSL_CC_PREFIX="$MUSL_SDK/bin/x86_64-buildroot-linux-musl"
+MUSL_TRIPLE=x86_64-buildroot-linux-musl
+MUSL_SYSROOT="$MUSL_SDK/$MUSL_TRIPLE/sysroot"
+BUILD_BIN="$WORK/build-bin"
 MUSL_LLVM_BUILD="$WORK/llvm-musl"
 B="$STANDALONE_LLVM_BIN"            # the compilers and tools of the C stages
 RUST_BUILD_DIR="$WORK/rust-build"
@@ -203,7 +217,7 @@ fetch_sources() {
 	log "stage 1/13: fetching the sources"
 	toolchain_fetch_musl_inputs
 	toolchain_fetch_branch "$MOTOR_RUST_REPOSITORY" "$MOTOR_RUST_BRANCH" "$RUST"
-	log "applying the pinned Rust jobserver dependency override"
+	toolchain_fetch_branch "$MOTOR_JOBSERVER_REPOSITORY" "$MOTOR_JOBSERVER_BRANCH" "$RUST/src/tools/motor-jobserver"
 	git -C "$RUST" apply "$TOOLCHAIN_ROOT/patches/rust-jobserver.patch"
 	log "fetching LLVM submodule ($MOTOR_LLVM_REPOSITORY) into build/rust/src/llvm-project"
 	git -C "$RUST" config submodule.src/llvm-project.url "$MOTOR_LLVM_REPOSITORY"
@@ -318,9 +332,9 @@ build_builtins() {
 		-DCMAKE_SYSTEM_NAME=Generic \
 		-DCMAKE_SYSTEM_PROCESSOR=x86_64 \
 		-DCMAKE_C_FLAGS="-ffreestanding" \
-		-DCMAKE_C_COMPILER="$B/clang" \
+		-DCMAKE_C_COMPILER="$CC" \
 		-DCMAKE_C_COMPILER_TARGET=x86_64-unknown-motor \
-		-DCMAKE_ASM_COMPILER="$B/clang" \
+		-DCMAKE_ASM_COMPILER="$CC" \
 		-DCMAKE_ASM_COMPILER_TARGET=x86_64-unknown-motor \
 		-DCMAKE_AR="$B/llvm-ar" -DCMAKE_RANLIB="$B/llvm-ranlib" -DCMAKE_NM="$B/llvm-nm" \
 		-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
@@ -361,8 +375,8 @@ build_mlibc() {
 	# hosts, passwd, ...) from /etc to /system/cfg/libc.
 	cat > "$CROSS_FILE" << EOF
 [binaries]
-c = ['$B/clang', '--target=x86_64-unknown-motor']
-cpp = ['$B/clang++', '--target=x86_64-unknown-motor']
+c = ['$CC', '--target=x86_64-unknown-motor']
+cpp = ['$CXX', '--target=x86_64-unknown-motor']
 ar = '$B/llvm-ar'
 strip = '$B/llvm-strip'
 
@@ -409,7 +423,7 @@ build_cxx_runtimes() {
 	log "stage 6/13: building libunwind + libc++abi + libc++ (exceptions on)"
 	cmake -G Ninja -S "$LLVM/runtimes" -B "$CXX_BUILD" \
 		-DCMAKE_BUILD_TYPE=Release \
-		-DCMAKE_C_COMPILER="$B/clang" -DCMAKE_CXX_COMPILER="$B/clang++" \
+		-DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" \
 		-DCMAKE_C_COMPILER_TARGET=x86_64-unknown-motor \
 		-DCMAKE_CXX_COMPILER_TARGET=x86_64-unknown-motor \
 		-DCMAKE_SYSTEM_NAME=Generic \
@@ -466,8 +480,8 @@ build_native_llvm() {
 		-DCMAKE_BUILD_TYPE=Release \
 		-DCMAKE_SYSTEM_NAME=Linux \
 		-DCMAKE_SYSROOT="$SYSROOT" \
-		-DCMAKE_C_COMPILER="$B/clang" \
-		-DCMAKE_CXX_COMPILER="$B/clang++" \
+		-DCMAKE_C_COMPILER="$CC" \
+		-DCMAKE_CXX_COMPILER="$CXX" \
 		-DCMAKE_C_COMPILER_TARGET=x86_64-unknown-motor \
 		-DCMAKE_CXX_COMPILER_TARGET=x86_64-unknown-motor \
 		-DCMAKE_C_FLAGS="-isystem $SYSROOT/$TOOLS/include -D_GNU_SOURCE -D_DEFAULT_SOURCE" \
@@ -705,7 +719,10 @@ main() {
 		rm -rf "$WORK"
 	fi
 	mkdir -p "$WORK"
+	toolchain_build_environment
 	fetch_sources
+	SOURCE_DATE_EPOCH="$(git -C "$RUST" show -s --format=%ct "$RUST_REV")"
+	export SOURCE_DATE_EPOCH
 	out="$(dirname "$TOOLCHAIN_ROOT")"
 	log "building $TOOLCHAIN_NAME"
 	log "Rust: $RUST_REV; LLVM: $LLVM_REV; mlibc: $MLIBC_REV"
@@ -714,12 +731,14 @@ main() {
 
 	log "stage 2/13: building the Linux-host toolchain"
 	toolchain_build_host "$RUST"
+	export CARGO_TARGET_X86_64_UNKNOWN_MOTOR_LINKER="$SYSROOT/bin/motor-clang"
+	export CC_x86_64_unknown_motor="$SYSROOT/bin/motor-clang" CXX_x86_64_unknown_motor="$SYSROOT/bin/motor-clang++"
 	# Native Lorry and gix use the image's curl. Cache its locked TLS provider
 	# for the Motor OS image build using the freshly built host Cargo.
 	(cd "$MOTOR_SOURCE/src/bin/curl" && run_motor_cargo fetch --locked --target "$TARGET")
 	toolchain_fetch_rust_analyzer "$RUST" "$TOOLCHAIN_PREFIX"
 	configure_cross_driver
-	build_shim
+	(toolchain_trim_cargo_paths; build_shim)
 	build_builtins
 	build_mlibc
 	build_cxx_runtimes
@@ -728,11 +747,13 @@ main() {
 	log "stage 9/13: building native rustc, rustfmt, and clippy-driver"
 	toolchain_build_native_rustc "$RUST"
 	rustc_stage_image
+	toolchain_trim_cargo_paths
 	log "stage 11/13: building and staging native rust-analyzer"
 	toolchain_build_native_rust_analyzer "$RUST"
 	log "stage 12/13: building the development and image programs"
 	toolchain_build_programs
 	log "stage 13/13: packaging the archives"
+	toolchain_generate_cross_wrappers "$SYSROOT" "$CLANG_MAJOR"
 	toolchain_package "$WORK/dist" "$TOOLCHAIN_NAME" "$TOOLCHAIN_IMAGES" "$TOOLCHAIN_PREFIX" \
 		"$WORK/motor-inputs-v1"
 	"$TOOLCHAIN_ROOT/test-linux-portability.sh" \

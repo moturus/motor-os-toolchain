@@ -33,6 +33,8 @@ instead, including its uncommitted changes. The other development programs
 come from repositories and upstream releases of their own. For a local jj port,
 run `./build-toolchain.sh --dev --jj ../jj`. This copies the working tree,
 including uncommitted changes, into the build directory.
+Use `./build-toolchain.sh --motor-os ../motor-os --javy ../javy` to build the
+named release from both local working trees.
 See "The development programs" below. Runtime crates remain published dependencies
 unless explicitly overridden; see "The Motor runtime crates" below.
 
@@ -59,8 +61,8 @@ needs rustup, and a build that cannot find it stops before it starts. Without
 
 Every run builds everything from nothing. It fetches the heads of the branches
 that `versions.sh` names (shallow clones of the Rust fork with the submodules
-bootstrap needs, of mlibc, motor-os-tar, Motor OS, and the development
-programs) and the upstream releases it names into `build/`, builds there,
+bootstrap needs, of mlibc, Motor OS, motor-os-tar, and the development
+programs) and the upstream releases into `build/`, builds there,
 writes the two archives and a checksum file for each next to the checkout,
 and removes `build/`:
 
@@ -93,7 +95,11 @@ Each archive holds one directory named like it, the way Rust's tarballs do.
 GNU tar writes them, with zstd, using the options that make its output what
 Motor OS's `tar` writes, byte for byte: GNU long-name records, members sorted
 by name, no times or owners, and modes reduced to executable or not. GNU tar
-on Linux and `tar` on Motor OS read each other's archives.
+on Linux and `tar` on Motor OS read each other's archives. Both release
+archives use level 3 of the Linux `libexec/motor-zstd`. The builder compiles it
+and Motor's encoder from the same motor-os-tar checkout and Cargo.lock. For an
+older host installation, local repackaging builds the encoder offline from
+the tar dependency in the Motor OS packager's Cargo.lock.
 
 | Archive | Contents | Used by |
 |---|---|---|
@@ -198,7 +204,7 @@ which installs development commands and libraries, skips them.
 | `sed` | uutils sed | [moturus/sed](https://github.com/moturus/sed) |
 | `lua` | Lua | the lua.org release, checked against its SHA-256 |
 | `quickjs` | `qjs`, `qjsc`, `libqjs.a`, and its headers | the QuickJS-NG release tag, checked against its commit, with `patches/quickjs-<version>-motor.patch` |
-| `javy` | Javy, Wasmi, and Javy's default plugin | [moturus/javy](https://github.com/moturus/javy) and the plugin upstream publishes, checked against its SHA-256 |
+| `javy` | Javy, Wasmi, and Javy's default plugin | [moturus/javy](https://github.com/moturus/javy), including the locked QuickJS plugin sources |
 | `wasmtime` | the full and the runtime-only Wasmtime | [moturus/wasmtime](https://github.com/moturus/wasmtime) |
 | `rg` | ripgrep, as `/user/bin/rg` | [moturus/ripgrep](https://github.com/moturus/ripgrep) |
 | `tar` | `/user/bin/tar` and `/user/bin/zstd` | [moturus/motor-os-tar](https://github.com/moturus/motor-os-tar) |
@@ -215,6 +221,11 @@ fetches curl's locked dependencies into the host Cargo cache. The selected
 Motor OS checkout's `src/bin/curl/Cargo.lock` pins `moturus/aws-lc-rs`, and
 its `aws-lc-sys/aws-lc` submodule pins the C library in `moturus/aws-lc`.
 
+The builder compiles Javy's WebAssembly plugin with the bootstrap Rust
+compiler, its matching WASI standard library, and the pinned WASI SDK's
+Clang. Javy's host tool initializes the plugin deterministically. Its
+recorded SHA-256 identifies both the installed plugin and Javy's embedded copy.
+
 The repositories are built at the heads of the branches `versions.sh` names,
 with their own lockfiles. Javy's and Wasmtime's overlays record the commit
 that was built in `/user/lib/javy/sources.txt` and
@@ -229,10 +240,20 @@ conformance runner from the release and patch that this repository names.
 
 Starting with release `1.99.1-6`, Cargo, Clang, LLD, and the shipped LLVM
 utilities are static x86-64 Linux executables. The build uses a checksum-pinned
-Bootlin musl SDK for these programs. Rust bootstrap builds Cargo from the
-Rust fork's gitlink with vendored OpenSSL. The LLVM tools link the pinned
+Bootlin musl SDK for these programs. System Clang bootstraps the pinned LLVM.
+That Clang then builds the GNU, musl and Motor C and C++ code. The musl SDK
+supplies the headers, startup objects and C/C++ libraries. Rust bootstrap
+builds Cargo from the Rust fork's gitlink. Its locked OpenSSL source is built
+with a Linux `/usr` prefix and installed in the private musl sysroot with
+`DESTDIR`. The LLVM tools link the pinned
 zlib, zstd, and libxml2 archives. The Rust compiler and host procedural macros
 use the `x86_64-unknown-linux-gnu` ABI.
+
+Rust and Clang map checkout and dependency paths while compiling. OpenSSL
+gets its timestamp from the Rust commit. The Linux component manifests use
+paths relative to the installation. Before writing either archive the builder
+scans the staged files, including executables and Rust metadata, for the
+build account's home, checkout and cache directories.
 
 The builder unpacks the Linux archive in a fresh directory and checks the ELF
 interpreter and shared-library dependencies of the static tools. It also
@@ -258,8 +279,10 @@ x86_64-unknown-motor-1.99.1-7/
                                                 clippy-driver, rustfmt, cargo-fmt,
                                                 rust-analyzer
   libexec/rust-analyzer-proc-macro-srv
+  libexec/motor-zstd                            release archive encoder
   etc/, share/                                  Cargo's shell completions, manual pages
   lib/rustlib/x86_64-unknown-linux-gnu/lib/     host std
+  lib/rustlib/x86_64-unknown-linux-musl/lib/    static Linux imager and encoder target
   lib/rustlib/x86_64-unknown-linux-gnu/bin/     rust-lld, rust-objcopy, clang, ld.lld,
                                                 llvm-ar, llvm-ranlib, llvm-nm,
                                                 llvm-objcopy, llvm-strip, llvm-readelf
@@ -371,9 +394,9 @@ A build takes the heads of the branches that `versions.sh` names:
    with the updated gitlink, and mlibc.
 2. Name the branches: `MOTOR_RUST_BRANCH` (whose head selects LLVM, Cargo, and
    the other submodules through its gitlinks), `MOTOR_MLIBC_BRANCH`,
-   `MOTOR_TAR_BRANCH`, `MOTOR_OS_BRANCH`, and the branches of the development
-   programs. For Lua, QuickJS-NG, and Javy's plugin, name the release with
-   its digest or commit.
+   `MOTOR_JOBSERVER_BRANCH`, `MOTOR_OS_BRANCH`, `MOTOR_TAR_BRANCH`, and the
+   branches of the development programs. For Lua, QuickJS-NG, and the WASI
+   SDK, name the release with its digest or commit.
 3. Name the release: a new Rust version restarts `MOTOR_TOOLCHAIN_RELEASE` at
    1, and any change under an already published name increments it. The
    Rust version and the beta suffix come from the fork's `src/version` and

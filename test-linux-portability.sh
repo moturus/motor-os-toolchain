@@ -67,7 +67,7 @@ EOF
 
 main() (
 	[ "$#" = 1 ] || { echo "usage: $0 LINUX_ARCHIVE_OR_TOOLCHAIN_PREFIX" >&2; exit 2; }
-	local input scratch prefix tool
+	local input scratch prefix tool path
 	input="$(realpath -e "$1")"
 	scratch="$(mktemp -d)"
 	trap 'rm -rf "$scratch"' EXIT
@@ -83,6 +83,16 @@ main() (
 		prefix="${prefixes[0]}"
 	fi
 	check_static_executable "$prefix/bin/cargo"
+	if [ -d "$prefix/lib/rustlib/x86_64-unknown-linux-musl" ]; then
+		for path in 'ENGINESDIR: "/usr/lib/engines-3"' 'MODULESDIR: "/usr/lib/ossl-modules"'; do
+			LC_ALL=C grep -aFq "$path" "$prefix/bin/cargo" || {
+				echo "Cargo lacks its configured OpenSSL path: $path" >&2; exit 1;
+			}
+		done
+		check_static_executable "$prefix/libexec/motor-zstd"
+		printf 'Motor archive encoder\n' > "$scratch/input"
+		"$prefix/libexec/motor-zstd" -3 -c < "$scratch/input" | zstd -dc | cmp - "$scratch/input"
+	fi
 	for tool in rust-lld clang llvm-ar llvm-ranlib llvm-nm llvm-objcopy llvm-strip llvm-readelf rust-objcopy; do
 		check_static_executable "$prefix/lib/rustlib/x86_64-unknown-linux-gnu/bin/$tool"
 	done

@@ -36,8 +36,7 @@ toolchain_build_standalone_llvm() {
 	local llvm="$1" build="$2"
 	toolchain_log "configuring standalone host LLVM/Clang/LLD"
 	toolchain_configure_llvm "$llvm" "$build" \
-		-DCMAKE_C_COMPILER="$MOTOR_STANDALONE_LLVM_C_COMPILER" \
-		-DCMAKE_CXX_COMPILER="$MOTOR_STANDALONE_LLVM_CXX_COMPILER" || return
+		-DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" || return
 	toolchain_log "building standalone host LLVM/Clang/LLD"
 	ninja -C "$build" "${MOTOR_STANDALONE_LLVM_NINJA_TARGETS[@]}" || return
 	toolchain_log "validating standalone host LLVM/Clang/LLD"

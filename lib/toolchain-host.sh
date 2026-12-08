@@ -15,6 +15,9 @@ toolchain_stage_host_tools() {
 	for tool in "${TOOLCHAIN_HOST_LLVM_TOOLS[@]}"; do
 		cp -L "$llvm_build/bin/$tool" "$host/bin/$tool" || return
 	done
+	printf '%s\n' '#!/bin/sh' \
+		'exec "$(dirname "$(readlink -f "$0")")/clang" --driver-mode=g++ "$@"' > "$host/bin/clang++" || return
+	chmod 0755 "$host/bin/clang++" || return
 	cp -L "$llvm_build/bin/lld" "$host/bin/rust-lld" || return
 	printf '%s\n' '#!/bin/sh' \
 		'exec "$(dirname "$(readlink -f "$0")")/rust-lld" -flavor gnu "$@"' \
@@ -26,14 +29,17 @@ toolchain_stage_host_tools() {
 # The LLVM tools and the cross wrappers go in first: the bootstrap's Motor
 # target compiles and links with them.
 toolchain_build_host() {
-	local rust="$1" llvm_version musl_sysroot
+	local rust="$1" llvm_version
 	toolchain_prepare_rust_analyzer || return
 	toolchain_build_standalone_llvm "$rust/src/llvm-project" "$STANDALONE_LLVM_BUILD" || return
+	toolchain_select_host_clang "$STANDALONE_LLVM_BIN/clang" "$STANDALONE_LLVM_BIN/clang++" \
+		--start-no-unused-arguments -fuse-ld=lld --end-no-unused-arguments || return
+	toolchain_prepare_musl_compilers || return
 	llvm_version="$("$STANDALONE_LLVM_BIN/llvm-config" --version)" || return
 	CLANG_MAJOR="${llvm_version%%.*}"
 	toolchain_log "staging host LLVM tools (Clang $CLANG_MAJOR) and cross wrappers"
 	toolchain_stage_host_tools "$TOOLCHAIN_PREFIX" "$STANDALONE_LLVM_BUILD" "$CLANG_MAJOR" || return
-	toolchain_generate_cross_wrappers "$SYSROOT" "$CLANG_MAJOR" || return
+	toolchain_generate_cross_wrappers "$SYSROOT" "$CLANG_MAJOR" "$CC" || return
 	BOOTSTRAP_CONFIG="$WORK/bootstrap.toml"
 	toolchain_render_bootstrap_config "$TOOLCHAIN_PREFIX" "$SYSROOT" \
 		"$STANDALONE_LLVM_BIN" "$BOOTSTRAP_CACHE" "$TOOLCHAIN_NAME" \
@@ -45,26 +51,27 @@ toolchain_build_host() {
 		toolchain_die "Rust bootstrap install failed"
 		return 1
 	fi
-	# Install only Cargo for musl. Its build scripts and proc macros still run on
-	# the GNU build host, and rustc keeps its GNU host triple and Motor sysroot.
-	musl_sysroot="$("$MUSL_CC_PREFIX-gcc" -print-sysroot)" || return
+	# Cargo, the archive encoder and the Linux imager link to this musl SDK.
+	# rustc and build scripts keep their GNU host triple.
+	toolchain_build_musl_openssl "$rust/src/tools/cargo/Cargo.lock" || return
 	cp "$BOOTSTRAP_CONFIG" "$WORK/cargo-bootstrap.toml" || return
 	cat >> "$WORK/cargo-bootstrap.toml" <<EOF
 
 [target.x86_64-unknown-linux-musl]
-cc = "$MUSL_CC_PREFIX-gcc"
-cxx = "$MUSL_CC_PREFIX-g++"
-ar = "$MUSL_CC_PREFIX-ar"
-ranlib = "$MUSL_CC_PREFIX-ranlib"
-linker = "$MUSL_CC_PREFIX-gcc"
-# rustc passes -nodefaultlibs, but GCC-built curl objects need libgcc for __popcountdi2.
-rustflags = ["-Clink-arg=-lgcc"]
+cc = "$BUILD_BIN/musl-clang"
+cxx = "$BUILD_BIN/musl-clang++"
+ar = "$STANDALONE_LLVM_BIN/llvm-ar"
+ranlib = "$STANDALONE_LLVM_BIN/llvm-ranlib"
+linker = "$BUILD_BIN/musl-clang"
+rustflags = [$BOOTSTRAP_PATH_FLAGS, "-Clink-arg=-lgcc"]
 crt-static = true
-musl-root = "$musl_sysroot"
+musl-root = "$MUSL_SYSROOT"
 EOF
-	(cd "$rust" && ./x.py --config "$WORK/cargo-bootstrap.toml" \
+	(cd "$rust" && X86_64_UNKNOWN_LINUX_MUSL_OPENSSL_NO_VENDOR=1 \
+		X86_64_UNKNOWN_LINUX_MUSL_OPENSSL_STATIC=1 X86_64_UNKNOWN_LINUX_MUSL_OPENSSL_DIR="$MUSL_SYSROOT/usr" \
+		./x.py --config "$WORK/cargo-bootstrap.toml" \
 		--set build.cargo-native-static=true install --stage 2 \
-		--host x86_64-unknown-linux-musl --target x86_64-unknown-linux-musl cargo) || return
+		--host x86_64-unknown-linux-musl --target x86_64-unknown-linux-musl cargo library/std) || return
 	toolchain_configure_musl_llvm "$rust/src/llvm-project" || return
 	ninja -C "$MUSL_LLVM_BUILD" lld "${TOOLCHAIN_HOST_LLVM_TOOLS[@]}" || return
 	toolchain_stage_host_tools "$TOOLCHAIN_PREFIX" "$MUSL_LLVM_BUILD" "$CLANG_MAJOR" || return

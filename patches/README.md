@@ -2,15 +2,15 @@
 
 ## Rust compiler
 
-`rust-jobserver.patch` pins Rust's manifest and lockfile to
-[`moturus/jobserver-rs`](https://github.com/moturus/jobserver-rs/commit/bae15a7637b8d1660b96a4084342c1ae0a8b01de)
-commit `bae15a7637b8d1660b96a4084342c1ae0a8b01de`, from `wasm-jobserver-fix`.
+The builder fetches the head of `MOTOR_JOBSERVER_BRANCH` from
+[`moturus/jobserver-rs`](https://github.com/moturus/jobserver-rs)
+into `src/tools/motor-jobserver` in its disposable Rust checkout.
+`rust-jobserver.patch` makes Rust's manifest and lockfile use that relative path.
 The fallback backend used on Motor must cancel a pending token acquisition when
 its helper shuts down; otherwise native rustc can deadlock during codegen cleanup.
-The build applies the dependency override to the fresh Rust checkout before
-bootstrap, and Cargo fetches the pinned Git revision. The compiler and Clippy
-use this source; no local jobserver checkout is required. Remove the override
-when Rust selects an upstream release containing the fix.
+Bootstrap builds the Rust compiler driver against this checkout with Cargo's
+locked dependencies. Native rustc and Clippy use that driver. Remove the
+override when Rust selects an upstream release containing the fix.
 
 ## Native rust-analyzer
 

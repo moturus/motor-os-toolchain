@@ -64,9 +64,9 @@ static-libstdcpp = false
 
 [target.x86_64-unknown-linux-gnu]
 llvm-config = "$llvm_bin/llvm-config"
-cc = "$BUILD_BIN/clang"
-cxx = "$BUILD_BIN/clang++"
-linker = "$BUILD_BIN/clang"
+cc = "$BUILD_BIN/gnu-clang"
+cxx = "$BUILD_BIN/gnu-clang++"
+linker = "$BUILD_BIN/gnu-clang"
 rustflags = [$BOOTSTRAP_PATH_FLAGS]
 
 [target.x86_64-unknown-motor]

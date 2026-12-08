@@ -23,6 +23,12 @@ MOTOR_ZSTD_SHA256="2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e
 MOTOR_LIBXML2_VERSION="2.15.4"
 MOTOR_LIBXML2_SHA256="98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821"
 
+# Build-only glibc C/C++ SDK for rustc and the other GNU-host programs: glibc
+# 2.39 and the libstdc++ of GCC 13.3. The build runs these programs, so neither
+# may be newer than on the oldest supported build host, Ubuntu 24.04.
+MOTOR_GNU_SDK="x86-64--glibc--stable-2024.05-1"
+MOTOR_GNU_SDK_SHA256="932823ca9a3e067e7e2a29810a666d20c9cc5bb550de947f6879e38ace1aa955"
+
 # The Rust fork. Its gitlinks select LLVM, Cargo, and the other submodules.
 MOTOR_RUST_REPOSITORY="https://github.com/moturus/rust.git"
 MOTOR_RUST_BRANCH="motor-os-1.99.1"

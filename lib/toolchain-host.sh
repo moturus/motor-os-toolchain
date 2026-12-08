@@ -35,6 +35,8 @@ toolchain_build_host() {
 	toolchain_select_host_clang "$STANDALONE_LLVM_BIN/clang" "$STANDALONE_LLVM_BIN/clang++" \
 		--start-no-unused-arguments -fuse-ld=lld --end-no-unused-arguments || return
 	toolchain_prepare_musl_compilers || return
+	toolchain_prepare_gnu_compilers || return
+	toolchain_build_gnu_llvm "$rust/src/llvm-project" || return
 	llvm_version="$("$STANDALONE_LLVM_BIN/llvm-config" --version)" || return
 	CLANG_MAJOR="${llvm_version%%.*}"
 	toolchain_log "staging host LLVM tools (Clang $CLANG_MAJOR) and cross wrappers"
@@ -42,7 +44,7 @@ toolchain_build_host() {
 	toolchain_generate_cross_wrappers "$SYSROOT" "$CLANG_MAJOR" "$CC" || return
 	BOOTSTRAP_CONFIG="$WORK/bootstrap.toml"
 	toolchain_render_bootstrap_config "$TOOLCHAIN_PREFIX" "$SYSROOT" \
-		"$STANDALONE_LLVM_BIN" "$BOOTSTRAP_CACHE" "$TOOLCHAIN_NAME" \
+		"$GNU_LLVM_BUILD/bin" "$BOOTSTRAP_CACHE" "$TOOLCHAIN_NAME" \
 		"$RUST_BUILD_DIR" > "$BOOTSTRAP_CONFIG" || return
 	toolchain_log "running Rust stage-2 bootstrap (host and x86_64-unknown-motor)"
 	if ! (cd "$rust" && PYTHONDONTWRITEBYTECODE=1 \

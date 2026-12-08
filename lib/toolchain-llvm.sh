@@ -1,23 +1,28 @@
 #!/usr/bin/env bash
-# The standalone LLVM/Clang that Rust bootstrap links and the C sysroot is
-# built with.
+# The standalone LLVM/Clang that System Clang builds: the compilers and tools
+# of every later stage. Nothing compiled by System Clang is shipped.
 
-toolchain_validate_standalone_llvm() {
-	local build="$1" binary library library_files
-	local -a binaries=(clang clang++ lld ld.lld llvm-ranlib llvm-readelf llvm-config
-		"${MOTOR_RUST_BOOTSTRAP_LLVM_TOOLS[@]}")
-	for binary in "${binaries[@]}"; do
+# An LLVM build tree holds the named programs and its static libraries.
+toolchain_validate_llvm() {
+	local name="$1" build="$2" binary library library_files
+	shift 2
+	for binary in "$@"; do
 		[ -x "$build/bin/$binary" ] ||
-			toolchain_die "standalone LLVM lacks $binary: $build" || return
+			toolchain_die "$name LLVM lacks $binary: $build" || return
 	done
 	library_files="$("$build/bin/llvm-config" --link-static --libfiles)" ||
-		toolchain_die "standalone llvm-config cannot list static libraries" || return
+		toolchain_die "$name llvm-config cannot list static libraries" || return
 	[ -n "$library_files" ] ||
-		toolchain_die "standalone llvm-config listed no static libraries" || return
+		toolchain_die "$name llvm-config listed no static libraries" || return
 	for library in $library_files; do
 		[ -f "$library" ] ||
-			toolchain_die "standalone LLVM lacks static library: $library" || return
+			toolchain_die "$name LLVM lacks static library: $library" || return
 	done
+}
+
+toolchain_validate_standalone_llvm() {
+	toolchain_validate_llvm standalone "$1" clang clang++ lld ld.lld llvm-ranlib \
+		llvm-readelf llvm-config "${MOTOR_RUST_BOOTSTRAP_LLVM_TOOLS[@]}"
 }
 
 toolchain_configure_llvm() {

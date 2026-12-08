@@ -104,7 +104,7 @@ parse_options() {
 TOOLCHAIN_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 . "$TOOLCHAIN_ROOT/versions.sh"
 . "$TOOLCHAIN_ROOT/patches/crates.sh"
-for helper in lib build-paths llvm musl bootstrap prefix host rust-analyzer patched-crates \
+for helper in lib build-paths llvm musl gnu bootstrap prefix host rust-analyzer patched-crates \
 	native native-rust-analyzer programs wasm package; do
 	. "$TOOLCHAIN_ROOT/lib/toolchain-$helper.sh"
 done
@@ -133,8 +133,12 @@ STANDALONE_LLVM_BIN="$STANDALONE_LLVM_BUILD/bin"
 MUSL_SDK="$WORK/musl-sdk"
 MUSL_TRIPLE=x86_64-buildroot-linux-musl
 MUSL_SYSROOT="$MUSL_SDK/$MUSL_TRIPLE/sysroot"
+GNU_SDK="$WORK/gnu-sdk"
+GNU_TRIPLE=x86_64-buildroot-linux-gnu
+GNU_SYSROOT="$GNU_SDK/$GNU_TRIPLE/sysroot"
 BUILD_BIN="$WORK/build-bin"
 MUSL_LLVM_BUILD="$WORK/llvm-musl"
+GNU_LLVM_BUILD="$WORK/llvm-gnu"     # the LLVM libraries of the GNU-host rustc
 B="$STANDALONE_LLVM_BIN"            # the compilers and tools of the C stages
 RUST_BUILD_DIR="$WORK/rust-build"
 BOOTSTRAP_CACHE="$WORK/bootstrap-cache"
@@ -216,6 +220,7 @@ RUST_SUBMODULES=(src/tools/cargo library/backtrace src/doc/book
 fetch_sources() {
 	log "stage 1/13: fetching the sources"
 	toolchain_fetch_musl_inputs
+	toolchain_fetch_gnu_sdk
 	toolchain_fetch_branch "$MOTOR_RUST_REPOSITORY" "$MOTOR_RUST_BRANCH" "$RUST"
 	toolchain_fetch_branch "$MOTOR_JOBSERVER_REPOSITORY" "$MOTOR_JOBSERVER_BRANCH" "$RUST/src/tools/motor-jobserver"
 	git -C "$RUST" apply "$TOOLCHAIN_ROOT/patches/rust-jobserver.patch"

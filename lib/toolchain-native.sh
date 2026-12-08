@@ -172,13 +172,13 @@ SCRIPT
 }
 
 # The native rustc links the LLVM that bootstrap builds for Motor; this
-# llvm-config reports that tree's paths to it, and the standalone LLVM's to
+# llvm-config reports that tree's paths to it, and the GNU-host LLVM's to
 # everything built for the host.
 toolchain_generate_native_llvm_config() {
 	local output_bin="$1" real_bin="$2" target_root="$3" output tool
 	toolchain_bootstrap_absolute_path native_llvm_bin "$output_bin" || return
 	[ -x "$real_bin/llvm-config" ] ||
-		toolchain_die "standalone llvm-config is not executable: $real_bin/llvm-config" || return
+		toolchain_die "GNU-host llvm-config is not executable: $real_bin/llvm-config" || return
 	mkdir -p "$output_bin" || return
 	output="$output_bin/llvm-config"
 	toolchain_render_native_llvm_config "$real_bin" "$target_root" > "$output.tmp" &&
@@ -188,7 +188,7 @@ toolchain_generate_native_llvm_config() {
 	}
 	for tool in llvm-ar llvm-ranlib; do
 		[ -x "$real_bin/$tool" ] ||
-			toolchain_die "standalone LLVM tool is not executable: $real_bin/$tool" || return
+			toolchain_die "GNU-host LLVM tool is not executable: $real_bin/$tool" || return
 		ln -sfn "$real_bin/$tool" "$output_bin/$tool" || return
 	done
 }
@@ -196,7 +196,7 @@ toolchain_generate_native_llvm_config() {
 toolchain_build_native_rustc() {
 	local rust="$1" native_llvm_bin rustfmt_date
 	native_llvm_bin="$WORK/native-llvm-config/bin"
-	toolchain_generate_native_llvm_config "$native_llvm_bin" "$STANDALONE_LLVM_BIN" \
+	toolchain_generate_native_llvm_config "$native_llvm_bin" "$GNU_LLVM_BUILD/bin" \
 		"$RUST_BUILD_DIR/x86_64-unknown-motor/llvm" || return
 	NATIVE_BOOTSTRAP_CONFIG="$WORK/native-bootstrap.toml"
 	toolchain_render_bootstrap_config "$TOOLCHAIN_PREFIX" "$SYSROOT" \

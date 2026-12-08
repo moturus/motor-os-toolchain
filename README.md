@@ -249,6 +249,15 @@ with a Linux `/usr` prefix and installed in the private musl sysroot with
 zlib, zstd, and libxml2 archives. The Rust compiler and host procedural macros
 use the `x86_64-unknown-linux-gnu` ABI.
 
+The Rust compiler, rustdoc, Clippy, rustfmt and rust-analyzer are built against
+a second checksum-pinned Bootlin SDK, with glibc 2.39 and the libstdc++ of
+GCC 13.3. It supplies their headers, startup objects and link-time libraries.
+The compiler links LLVM libraries that the new Clang builds against that SDK,
+and the pinned zlib archive. These programs need no newer glibc or libstdc++
+than the SDK's, whichever host builds them, and nothing that System Clang
+compiled is shipped. The SDK must not be newer than the oldest supported build
+host, because the build runs these programs.
+
 Rust and Clang map checkout and dependency paths while compiling. OpenSSL
 gets its timestamp from the Rust commit. The Linux component manifests use
 paths relative to the installation. Before writing either archive the builder

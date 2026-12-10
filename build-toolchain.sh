@@ -224,6 +224,8 @@ fetch_sources() {
 	toolchain_fetch_branch "$MOTOR_RUST_REPOSITORY" "$MOTOR_RUST_BRANCH" "$RUST"
 	toolchain_fetch_branch "$MOTOR_JOBSERVER_REPOSITORY" "$MOTOR_JOBSERVER_BRANCH" "$RUST/src/tools/motor-jobserver"
 	git -C "$RUST" apply "$TOOLCHAIN_ROOT/patches/rust-jobserver.patch"
+	# rust-analyzer's test-utils crate compiles in its own build directory.
+	git -C "$RUST" apply "$TOOLCHAIN_ROOT/patches/rust-analyzer-test-utils.patch"
 	log "fetching LLVM submodule ($MOTOR_LLVM_REPOSITORY) into build/rust/src/llvm-project"
 	git -C "$RUST" config submodule.src/llvm-project.url "$MOTOR_LLVM_REPOSITORY"
 	# Permit local LLVM checkouts only for this explicitly configured submodule.

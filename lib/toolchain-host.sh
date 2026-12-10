@@ -30,7 +30,7 @@ toolchain_stage_host_tools() {
 # target compiles and links with them.
 toolchain_build_host() {
 	local rust="$1" llvm_version
-	toolchain_prepare_rust_analyzer || return
+	toolchain_prepare_rust_analyzer "$rust" || return
 	toolchain_build_standalone_llvm "$rust/src/llvm-project" "$STANDALONE_LLVM_BUILD" || return
 	toolchain_select_host_clang "$STANDALONE_LLVM_BIN/clang" "$STANDALONE_LLVM_BIN/clang++" \
 		--start-no-unused-arguments -fuse-ld=lld --end-no-unused-arguments || return
@@ -74,6 +74,10 @@ EOF
 		./x.py --config "$WORK/cargo-bootstrap.toml" \
 		--set build.cargo-native-static=true install --stage 2 \
 		--host x86_64-unknown-linux-musl --target x86_64-unknown-linux-musl cargo library/std) || return
+	# Bootstrap builds this archive with the cc crate.
+	toolchain_strip_cc_member_hashes \
+		"$TOOLCHAIN_PREFIX/lib/rustlib/x86_64-unknown-linux-musl/lib/self-contained/libunwind.a" \
+		"$STANDALONE_LLVM_BIN/llvm-ar" || return
 	toolchain_configure_musl_llvm "$rust/src/llvm-project" || return
 	ninja -C "$MUSL_LLVM_BUILD" lld "${TOOLCHAIN_HOST_LLVM_TOOLS[@]}" || return
 	toolchain_stage_host_tools "$TOOLCHAIN_PREFIX" "$MUSL_LLVM_BUILD" "$CLANG_MAJOR" || return

@@ -6,7 +6,7 @@
 # Print the prepared source of one patched crate: the published archive from
 # crates.io, checksum-verified, with patches/<crate>-<version>-motor.patch.
 toolchain_rust_analyzer_crate() {
-	local patches="$1" work="$2" name="$3" version checksum archive
+	local patches="$1" work="$2" name="$3" version checksum archive source
 	case "$name" in
 		url) version="$MOTOR_URL_VERSION"; checksum="$MOTOR_URL_CHECKSUM" ;;
 		inventory) version="$MOTOR_INVENTORY_VERSION"; checksum="$MOTOR_INVENTORY_CHECKSUM" ;;
@@ -17,8 +17,12 @@ toolchain_rust_analyzer_crate() {
 	curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
 		"https://static.crates.io/crates/$name/$name-$version.crate" -o "$archive" ||
 		toolchain_die "cannot download $name $version" || return
-	toolchain_prepare_patched_crate "$work" "$name" "$version" "$checksum" \
-		"$archive" "$patches/$name-$version-motor.patch"
+	source="$(toolchain_prepare_patched_crate "$work" "$name" "$version" "$checksum" \
+		"$archive" "$patches/$name-$version-motor.patch")" || return
+	# The crate lies inside the analyzer's workspace without being a member.
+	# A workspace of its own lets Cargo fetch the crate's locked dependencies.
+	printf '\n[workspace]\n' >> "$source/Cargo.toml" || return
+	printf '%s\n' "$source"
 }
 
 toolchain_render_rust_analyzer_config() {
@@ -29,12 +33,17 @@ toolchain_render_rust_analyzer_config() {
 		"$url" "$inventory"
 }
 
+# Cargo derives the identity of a path dependency, and so of every crate that
+# depends on it, from its location: relative to the workspace root inside the
+# workspace, absolute outside it. The patched crates stay inside the analyzer's
+# workspace so that the analyzer does not depend on the build directory.
 toolchain_prepare_rust_analyzer() {
+	local crates="$1/src/tools/rust-analyzer/motor-patched-crates"
 	toolchain_log "downloading and patching crates for rust-analyzer (url $MOTOR_URL_VERSION, inventory $MOTOR_INVENTORY_VERSION)"
 	RUST_ANALYZER_URL_SOURCE="$(toolchain_rust_analyzer_crate "$TOOLCHAIN_ROOT/patches" \
-		"$WORK/patched-crates" url)" || return
+		"$crates" url)" || return
 	RUST_ANALYZER_INVENTORY_SOURCE="$(toolchain_rust_analyzer_crate "$TOOLCHAIN_ROOT/patches" \
-		"$WORK/patched-crates" inventory)" || return
+		"$crates" inventory)" || return
 	RUST_ANALYZER_CARGO_CONFIG="$WORK/rust-analyzer-cargo.toml"
 	toolchain_render_rust_analyzer_config "$RUST_ANALYZER_URL_SOURCE" \
 		"$RUST_ANALYZER_INVENTORY_SOURCE" > "$RUST_ANALYZER_CARGO_CONFIG"

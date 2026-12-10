@@ -12,15 +12,34 @@ Bootstrap builds the Rust compiler driver against this checkout with Cargo's
 locked dependencies. Native rustc and Clippy use that driver. Remove the
 override when Rust selects an upstream release containing the fix.
 
+## rust-analyzer
+
+`rust-analyzer-test-utils.patch` applies to the same checkout, for the host
+and the native analyzer. `project_root()` in the analyzer's `test-utils` crate
+expanded `env!("CARGO_MANIFEST_DIR")`: the crate's absolute build directory,
+which no path mapping rewrites. The analyzer links the crate and never calls
+the function. The linker removes it and keeps its unwind table, whose offsets
+follow the length of that path, so the host analyzer differed between checkout
+locations. The patch reads the variable when the function runs; Cargo sets it
+for the tests and benchmarks that call it. The builder's scan of the native
+analyzer's Rust libraries fails if a build path comes back. Remove the patch
+when the function no longer embeds the path.
+
 ## Native rust-analyzer
 
-The native analyzer builds against the installed standard library. Its
-remaining source rewrites are limited to the published dependencies below.
-Use the published crates.io archive, not a Git checkout. Preserve its licenses.
+The native analyzer builds against the installed standard library. Besides
+the patch above, its source rewrites are limited to the published dependencies
+below. Use the published crates.io archive, not a Git checkout. Preserve its
+licenses.
 The build downloads the archive from crates.io, verifies its
 checksum (declared in `crates.sh`), and applies the patch to a fresh source
-copy under `build/patched-crates/`. The host and native
-rust-analyzer builds both use that copy.
+copy in `src/tools/rust-analyzer/motor-patched-crates/` of its disposable
+Rust checkout. The host and native rust-analyzer builds both use that copy.
+Inside the analyzer's workspace, Cargo identifies the crate by its location
+relative to the workspace root, so the analyzer does not depend on the build
+directory. The copy's manifest gets an empty `[workspace]` table: the crate is
+not a member of the analyzer's workspace, and Cargo fetches its locked
+dependencies separately.
 
 | Crate | Version | Published archive SHA-256 | Patch |
 |---|---|---|---|

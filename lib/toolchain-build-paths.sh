@@ -43,3 +43,53 @@ toolchain_build_environment() {
 toolchain_trim_cargo_paths() {
 	export CARGO_UNSTABLE_TRIM_PATHS=true CARGO_PROFILE_RELEASE_TRIM_PATHS=all
 }
+
+# A crate can compile its build location into its code, as
+# env!("CARGO_MANIFEST_DIR") does, and no prefix map rewrites that. The linker
+# may drop the code, and the path with it, yet keep unwind tables that depend
+# on the path's length. Scan the Rust libraries a program was linked from.
+toolchain_check_rlib_paths() {
+	local tree="$1" files status=0
+	[ -n "$(find "$tree" -name '*.rlib' -print -quit)" ] ||
+		toolchain_die "no Rust libraries under $tree" || return
+	files="$(LC_ALL=C grep -rlaF --include='*.rlib' -e "$WORK" -e "$CARGO_HOME" -- "$tree")" ||
+		status=$?
+	case "$status" in
+		0) printf 'toolchain: build-host path in a Rust library\n%s\n' "$files" >&2; return 1 ;;
+		1) ;;
+		*) return "$status" ;;
+	esac
+}
+
+# The cc crate starts the name of each object it archives with a hash of the
+# source directory's absolute path. Drop the hash from an archive's member
+# names; the members keep their contents and order.
+toolchain_strip_cc_member_hashes() (
+	set -euo pipefail
+	local archive ar="$2" listing scratch member name i
+	local -a members names=()
+	local -A taken=()
+	archive="$(realpath -e "$1")"
+	listing="$("$ar" t "$archive")"
+	[ -n "$listing" ] || { toolchain_die "no members in $archive"; exit 1; }
+	mapfile -t members <<< "$listing"
+	for member in "${members[@]}"; do
+		name="$member"
+		if [[ "$member" =~ ^[0-9a-f]{16}-(.+)$ ]]; then name="${BASH_REMATCH[1]}"; fi
+		[ -z "${taken[$name]:-}" ] ||
+			{ toolchain_die "two members of $archive would be named $name"; exit 1; }
+		taken[$name]=1
+		names+=("$name")
+	done
+	scratch="$(mktemp -d)"
+	trap 'rm -rf "$scratch"' EXIT
+	mkdir "$scratch/members"
+	(cd "$scratch/members" && "$ar" x "$archive")
+	for i in "${!members[@]}"; do
+		[ "${members[i]}" = "${names[i]}" ] ||
+			mv "$scratch/members/${members[i]}" "$scratch/members/${names[i]}"
+	done
+	(cd "$scratch/members" && "$ar" --format=gnu rcsD "$scratch/archive.a" "${names[@]}")
+	chmod --reference="$archive" "$scratch/archive.a"
+	mv "$scratch/archive.a" "$archive"
+)

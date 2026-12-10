@@ -36,6 +36,8 @@ toolchain_build_native_rust_analyzer() {
 		--target x86_64-unknown-motor -p rust-analyzer \
 		--config "$RUST_ANALYZER_CARGO_CONFIG" \
 		--target-dir "$WORK/rust-analyzer") || return
+	# The host analyzer is built from the same sources.
+	toolchain_check_rlib_paths "$WORK/rust-analyzer/x86_64-unknown-motor" || return
 	binary="$WORK/rust-analyzer/x86_64-unknown-motor/release/rust-analyzer"
 	toolchain_log "validating and staging native rust-analyzer and rust-src"
 	toolchain_validate_native_elf "$binary" "$STANDALONE_LLVM_BIN/llvm-readelf" "$binary" || return

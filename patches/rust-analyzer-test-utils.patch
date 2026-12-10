@@ -1,0 +1,13 @@
+diff --git a/src/tools/rust-analyzer/crates/test-utils/src/lib.rs b/src/tools/rust-analyzer/crates/test-utils/src/lib.rs
+index cf75017..3cd4769 100644
+--- a/src/tools/rust-analyzer/crates/test-utils/src/lib.rs
++++ b/src/tools/rust-analyzer/crates/test-utils/src/lib.rs
+@@ -415,7 +415,7 @@ pub fn target_dir() -> Utf8PathBuf {
+ 
+ /// Returns the path to the root directory of `rust-analyzer` project.
+ pub fn project_root() -> Utf8PathBuf {
+-    let dir = env!("CARGO_MANIFEST_DIR");
++    let dir = env::var("CARGO_MANIFEST_DIR").unwrap();
+     Utf8PathBuf::from_path_buf(PathBuf::from(dir).parent().unwrap().parent().unwrap().to_owned())
+         .unwrap()
+ }

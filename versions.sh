@@ -11,7 +11,7 @@
 # A repository may also be a local path; see "Changing the toolchain" in
 # README.md.
 
-MOTOR_TOOLCHAIN_RELEASE="7"
+MOTOR_TOOLCHAIN_RELEASE="8"
 
 # Build-only musl C/C++ SDK and the libraries used by the shipped LLVM tools.
 MOTOR_MUSL_SDK="x86-64--musl--stable-2025.08-1"

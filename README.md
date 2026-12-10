@@ -67,10 +67,10 @@ writes the two archives and a checksum file for each next to the checkout,
 and removes `build/`:
 
 ```text
-../motor-toolchain-x86_64-unknown-motor-1.99.1-7-x86_64-linux.tar.zst
-../motor-toolchain-x86_64-unknown-motor-1.99.1-7-x86_64-linux.tar.zst.sha256
-../motor-toolchain-x86_64-unknown-motor-1.99.1-7.tar.zst
-../motor-toolchain-x86_64-unknown-motor-1.99.1-7.tar.zst.sha256
+../motor-toolchain-x86_64-unknown-motor-1.99.1-8-x86_64-linux.tar.zst
+../motor-toolchain-x86_64-unknown-motor-1.99.1-8-x86_64-linux.tar.zst.sha256
+../motor-toolchain-x86_64-unknown-motor-1.99.1-8.tar.zst
+../motor-toolchain-x86_64-unknown-motor-1.99.1-8.tar.zst.sha256
 ```
 
 A build replaces earlier archives of the same name there. With this checkout
@@ -116,7 +116,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
 . "$HOME/.cargo/env"
 ```
 
-The examples below use release `x86_64-unknown-motor-1.99.1-7`; substitute
+The examples below use release `x86_64-unknown-motor-1.99.1-8`; substitute
 the name of the release you built throughout. On Linux, extraction with
 GNU tar requires `zstd` on `PATH`.
 
@@ -127,9 +127,9 @@ and install the Linux-host archive there:
 
 ```sh
 cd ..
-sha256sum -c motor-toolchain-x86_64-unknown-motor-1.99.1-7-x86_64-linux.tar.zst.sha256
-tar -xaf motor-toolchain-x86_64-unknown-motor-1.99.1-7-x86_64-linux.tar.zst
-motor-toolchain-x86_64-unknown-motor-1.99.1-7-x86_64-linux/install.sh
+sha256sum -c motor-toolchain-x86_64-unknown-motor-1.99.1-8-x86_64-linux.tar.zst.sha256
+tar -xaf motor-toolchain-x86_64-unknown-motor-1.99.1-8-x86_64-linux.tar.zst
+motor-toolchain-x86_64-unknown-motor-1.99.1-8-x86_64-linux/install.sh
 ```
 
 If you obtained the archives separately, start in the directory containing
@@ -140,7 +140,7 @@ the Linux-host archive and its checksum file, and omit `cd ..`.
 `--prefix DIR`, replacing an earlier installation there, and runs
 `rustup toolchain link <name> <directory>`. The unpacked archive can be
 deleted afterwards. A `rust-toolchain.toml` with
-`channel = "x86_64-unknown-motor-1.99.1-7"` then selects it.
+`channel = "x86_64-unknown-motor-1.99.1-8"` then selects it.
 
 The installer links the same directory a second time under the target's name
 alone, `x86_64-unknown-motor`. That name always selects the Motor toolchain
@@ -150,7 +150,7 @@ the current toolchain name it in their `rust-toolchain.toml`: Motor OS and
 
 The native archive is a separate file on the Linux build host; installing
 the Linux-host archive does not transfer it into a VM. First copy
-`motor-toolchain-x86_64-unknown-motor-1.99.1-7.tar.zst` from the build output
+`motor-toolchain-x86_64-unknown-motor-1.99.1-8.tar.zst` from the build output
 directory into `/user/` in the Motor OS VM using your file-transfer setup.
 Then run the following commands inside the VM as Interactive. The native
 `install.sh` installs commands in `/user/bin/dev` and libraries in `/user/lib`:
@@ -158,8 +158,8 @@ Then run the following commands inside the VM as Interactive. The native
 ```sh
 mkdir /user/toolchain
 cd /user/toolchain
-tar -x -f /user/motor-toolchain-x86_64-unknown-motor-1.99.1-7.tar.zst
-motor-toolchain-x86_64-unknown-motor-1.99.1-7/install.sh
+tar -x -f /user/motor-toolchain-x86_64-unknown-motor-1.99.1-8.tar.zst
+motor-toolchain-x86_64-unknown-motor-1.99.1-8/install.sh
 ```
 
 Use an empty extraction directory; if `/user/toolchain` already exists,
@@ -264,6 +264,25 @@ paths relative to the installation. Before writing either archive the builder
 scans the staged files, including executables and Rust metadata, for the
 build account's home, checkout and cache directories.
 
+Two build steps hash a path rather than record it, so neither the mappings
+nor the scan catch them. Cargo derives the identity of a path dependency, and
+of every crate that depends on it, from the dependency's location, which it
+makes relative to the workspace root only inside the workspace: the builder
+prepares rust-analyzer's patched crates inside the analyzer's workspace. The
+cc crate starts the name of each object in the musl target's `libunwind.a`
+with a hash of the source directory, and the builder removes the hash.
+
+A crate can also compile its build directory into its code:
+`env!("CARGO_MANIFEST_DIR")` expands to an absolute path that no mapping
+rewrites. rust-analyzer's `test-utils` crate did, in a function the analyzer
+never calls. The linker removes such a function and the path with it, so the
+scan finds nothing, but it keeps the function's unwind table, whose offsets
+follow the length of the path. `patches/rust-analyzer-test-utils.patch` makes
+the function read the variable when it runs. After the native analyzer build,
+the builder also scans the Rust libraries it was linked from for the build and
+Cargo cache directories. Only a build from a second checkout location,
+compared byte for byte, tests all of this.
+
 The builder unpacks the Linux archive in a fresh directory and checks the ELF
 interpreter and shared-library dependencies of the static tools. It also
 starts rust-analyzer and builds an offline Motor executable through the
@@ -272,7 +291,7 @@ test on another host, copy the test script and the original release archive,
 then run:
 
 ```sh
-./test-linux-portability.sh motor-toolchain-x86_64-unknown-motor-1.99.1-7-x86_64-linux.tar.zst
+./test-linux-portability.sh motor-toolchain-x86_64-unknown-motor-1.99.1-8-x86_64-linux.tar.zst
 ```
 
 The test also accepts an installed toolchain directory. It requires Bash,
@@ -283,7 +302,7 @@ The host toolchain is a rustup toolchain directory, laid out the way Rust
 lays out its own:
 
 ```text
-x86_64-unknown-motor-1.99.1-7/
+x86_64-unknown-motor-1.99.1-8/
   bin/                                          rustc, rustdoc, cargo, cargo-clippy,
                                                 clippy-driver, rustfmt, cargo-fmt,
                                                 rust-analyzer

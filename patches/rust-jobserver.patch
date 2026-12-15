@@ -1,8 +1,8 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index d5735ff..2da18dd 100644
+index 5369373..c7eadc7 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -2194,7 +2194,5 @@ dependencies = [
+@@ -2184,7 +2184,5 @@ dependencies = [
  name = "jobserver"
 -version = "0.1.34"
 -source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10,12 +10,12 @@ index d5735ff..2da18dd 100644
 +version = "0.1.35"
  dependencies = [
 - "getrandom 0.3.3",
-+ "getrandom 0.4.2",
++ "getrandom 0.4.3",
   "libc",
 diff --git a/Cargo.toml b/Cargo.toml
-index 5c29f95..ed3b174 100644
+index 0402323..1e3b8c9 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -122 +122,2 @@
+@@ -115 +115,2 @@
  ctrlc = { git = "https://github.com/moturus/rust-ctrlc.git", branch = "motor-os-rustc" }
 +jobserver = { path = "src/tools/motor-jobserver" }

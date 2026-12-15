@@ -4,14 +4,14 @@
 #
 # The sources are the heads of the branches named here. The release is named
 # after the Rust version on MOTOR_RUST_BRANCH (its src/version):
-# x86_64-unknown-motor-1.99.1. A fork of a Rust beta adds -beta, and the
+# x86_64-unknown-motor-1.100.1. A fork of a Rust beta adds -beta, and the
 # second and later releases of one Rust version add their number, as in
-# x86_64-unknown-motor-1.99.1-2. A published release never changes.
+# x86_64-unknown-motor-1.100.1-2. A published release never changes.
 #
 # A repository may also be a local path; see "Changing the toolchain" in
 # README.md.
 
-MOTOR_TOOLCHAIN_RELEASE="8"
+MOTOR_TOOLCHAIN_RELEASE="1"
 
 # Build-only musl C/C++ SDK and the libraries used by the shipped LLVM tools.
 MOTOR_MUSL_SDK="x86-64--musl--stable-2025.08-1"
@@ -31,10 +31,10 @@ MOTOR_GNU_SDK_SHA256="932823ca9a3e067e7e2a29810a666d20c9cc5bb550de947f6879e38ace
 
 # The Rust fork. Its gitlinks select LLVM, Cargo, and the other submodules.
 MOTOR_RUST_REPOSITORY="https://github.com/moturus/rust.git"
-MOTOR_RUST_BRANCH="motor-os-1.99.1"
+MOTOR_RUST_BRANCH="motor-os-toolchain-1.100.1"
 # Where the commit that the fork's src/llvm-project names is fetched from.
 MOTOR_LLVM_REPOSITORY="https://github.com/moturus/llvm-project.git"
-# Rust bootstrap's channel: the compilers report version 1.99.1-dev.
+# Rust bootstrap's channel: the compilers report version 1.100.1-dev.
 MOTOR_RUST_CHANNEL="dev"
 
 # Rust and Clippy use the Motor jobserver fallback during native codegen.

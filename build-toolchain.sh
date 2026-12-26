@@ -11,8 +11,8 @@
 # crates from crates.io, and the programs that the native archive carries:
 # Lorry, packager, mdbg, the Linux imager, and the documentation from Motor OS, the other
 # development programs and the standard image's ripgrep, tar, and zstd from
-# repositories and releases of their own. --motor-os, --jj and --javy copy local
-# working trees for those sources.
+# repositories and releases of their own. --rust, --llvm, --motor-os, --jj and
+# --javy copy local working trees for those sources.
 #
 # Every run starts from nothing: it fetches the sources into build/, builds
 # everything there, writes the two archives and their checksums next to this
@@ -29,7 +29,8 @@ trap 'die "failed at line $LINENO"' ERR
 
 usage() {
 	cat << 'EOF'
-Usage: ./build-toolchain.sh [--provision] [--dev] [--install] [--motor-os PATH] [--jj PATH] [--javy PATH]
+Usage: ./build-toolchain.sh [--provision] [--dev] [--install] [--rust PATH] [--llvm PATH]
+                            [--motor-os PATH] [--jj PATH] [--javy PATH]
 
 Build the Motor toolchain that versions.sh names, x86_64-unknown-motor-<Rust
 version>, and write next to this checkout (into its parent directory):
@@ -42,6 +43,10 @@ and a .sha256 checksum file for each.
   --install    install the Linux-host toolchain when it is built: unpack its
                archive and run the install.sh inside, which links it into
                rustup under its name and as x86_64-unknown-motor
+  --rust PATH  take the Rust working tree from this checkout. Its HEAD
+               selects Cargo and the other submodules.
+  --llvm PATH  take the LLVM working tree from this checkout in place of
+               Rust's src/llvm-project gitlink
   --motor-os PATH
                take Lorry, packager, mdbg, the imager, and the documentation from the
                working tree of this Motor OS checkout instead of cloning; the
@@ -57,9 +62,12 @@ EOF
 }
 
 parse_options() {
+	local checkout
 	PROVISION=false
 	DEV=false
 	INSTALL=false
+	RUST_CHECKOUT=
+	LLVM_CHECKOUT=
 	MOTOR_CHECKOUT=
 	JJ_CHECKOUT=
 	JAVY_CHECKOUT=
@@ -69,6 +77,21 @@ parse_options() {
 			--provision) PROVISION=true; shift ;;
 			--dev) DEV=true; shift ;;
 			--install) INSTALL=true; shift ;;
+			--rust|--llvm)
+				[ "$#" -ge 2 ] || die "$1 requires a checkout path"
+				checkout="$(realpath -e "$2")" || die "$1 checkout is missing: $2"
+				case "$checkout/" in
+					"$WORK/"*) die "$1 must be outside the disposable build directory" ;;
+				esac
+				[ -e "$checkout/.git" ] || die "not a Git checkout: $checkout"
+				if [ "$1" = --rust ]; then
+					[ -f "$checkout/src/version" ] || die "not a Rust checkout: $checkout"
+					RUST_CHECKOUT="$checkout"
+				else
+					[ -f "$checkout/llvm/CMakeLists.txt" ] || die "not an LLVM checkout: $checkout"
+					LLVM_CHECKOUT="$checkout"
+				fi
+				shift 2 ;;
 			--motor-os)
 				[ "$#" -ge 2 ] || die '--motor-os requires a checkout path'
 				MOTOR_CHECKOUT="$(realpath -e "$2")" || die "Motor OS checkout is missing: $2"
@@ -221,15 +244,23 @@ fetch_sources() {
 	log "stage 1/13: fetching the sources"
 	toolchain_fetch_musl_inputs
 	toolchain_fetch_gnu_sdk
-	toolchain_fetch_branch "$MOTOR_RUST_REPOSITORY" "$MOTOR_RUST_BRANCH" "$RUST"
+	if [ -n "$RUST_CHECKOUT" ]; then
+		toolchain_snapshot_compiler "$RUST_CHECKOUT" "$RUST" "$MOTOR_RUST_REPOSITORY"
+	else
+		toolchain_fetch_branch "$MOTOR_RUST_REPOSITORY" "$MOTOR_RUST_BRANCH" "$RUST"
+	fi
 	toolchain_fetch_branch "$MOTOR_JOBSERVER_REPOSITORY" "$MOTOR_JOBSERVER_BRANCH" "$RUST/src/tools/motor-jobserver"
 	git -C "$RUST" apply "$TOOLCHAIN_ROOT/patches/rust-jobserver.patch"
 	# rust-analyzer's test-utils crate compiles in its own build directory.
 	git -C "$RUST" apply "$TOOLCHAIN_ROOT/patches/rust-analyzer-test-utils.patch"
-	log "fetching LLVM submodule ($MOTOR_LLVM_REPOSITORY) into build/rust/src/llvm-project"
-	git -C "$RUST" config submodule.src/llvm-project.url "$MOTOR_LLVM_REPOSITORY"
-	# Permit local LLVM checkouts only for this explicitly configured submodule.
-	git -C "$RUST" -c protocol.file.allow=always submodule update --init --depth 1 src/llvm-project
+	if [ -n "$LLVM_CHECKOUT" ]; then
+		toolchain_snapshot_compiler "$LLVM_CHECKOUT" "$LLVM" "$MOTOR_LLVM_REPOSITORY"
+	else
+		log "fetching LLVM submodule ($MOTOR_LLVM_REPOSITORY) into build/rust/src/llvm-project"
+		git -C "$RUST" config submodule.src/llvm-project.url "$MOTOR_LLVM_REPOSITORY"
+		# Permit local LLVM checkouts only for this explicitly configured submodule.
+		git -C "$RUST" -c protocol.file.allow=always submodule update --init --depth 1 src/llvm-project
+	fi
 	log "fetching Rust submodules (${RUST_SUBMODULES[*]})"
 	git -C "$RUST" submodule update --init --depth 1 "${RUST_SUBMODULES[@]}"
 	toolchain_fetch_branch "$MOTOR_MLIBC_REPOSITORY" "$MOTOR_MLIBC_BRANCH" "$MLIBC"

@@ -27,6 +27,19 @@ toolchain_fetch_branch() {
     git -C "$directory" -c advice.detachedHead=false checkout FETCH_HEAD
 }
 
+# Preserve the base revision for bootstrap and the repository URL that Clang
+# embeds. Submodules come from Rust's gitlinks, never from nested working trees.
+toolchain_snapshot_compiler() {
+  local checkout="$1" directory="$2" repository="$3"
+  toolchain_log "copying compiler working tree from $checkout"
+  git clone --quiet --no-local --depth 1 "$checkout" "$directory" &&
+    git -C "$directory" remote set-url origin "$repository" &&
+    git -C "$checkout" diff --binary --ignore-submodules=all HEAD |
+      git -C "$directory" apply --allow-empty &&
+    (cd "$checkout" && git ls-files -z --others --exclude-standard |
+      xargs -0 -r cp -a --parents -t "$directory" --)
+}
+
 # The name rustup, the archives, and the Motor OS checkout know the toolchain
 # by, from the Rust checkout's version and channel.
 toolchain_name() {

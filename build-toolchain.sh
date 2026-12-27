@@ -8,11 +8,12 @@
 #
 # The sources are the moturus forks of Rust (with its LLVM and Cargo gitlinks)
 # and mlibc at the heads of the branches versions.sh names, the Motor runtime
-# crates from crates.io, and the programs that the native archive carries:
-# Lorry, packager, mdbg, the Linux imager, and the documentation from Motor OS, the other
-# development programs and the standard image's ripgrep, tar, and zstd from
-# repositories and releases of their own. --rust, --llvm, --motor-os, --jj and
-# --javy copy local working trees for those sources.
+# crates from crates.io, and the programs that the archives carry:
+# Lorry, packager, mdbg, the Linux imager, kloader (with the kernel), and the
+# documentation from Motor OS, the other development programs and the standard
+# image's ripgrep, tar, and zstd from repositories and releases of their own.
+# --rust, --llvm, --motor-os, --jj and --javy copy local working trees for
+# those sources.
 #
 # Every run starts from nothing: it fetches the sources into build/, builds
 # everything there, writes the two archives and their checksums next to this
@@ -48,9 +49,9 @@ and a .sha256 checksum file for each.
   --llvm PATH  take the LLVM working tree from this checkout in place of
                Rust's src/llvm-project gitlink
   --motor-os PATH
-               take Lorry, packager, mdbg, the imager, and the documentation from the
-               working tree of this Motor OS checkout instead of cloning; the
-               checkout is only read
+               take Lorry, packager, mdbg, the imager, kloader (and kernel),
+               and the documentation from the working tree of this Motor OS
+               checkout instead of cloning; the checkout is only read
   --jj PATH    take jj from the working tree of this checkout, including
                uncommitted port changes
   --javy PATH  take Javy from the working tree of this checkout, including
@@ -150,6 +151,7 @@ PROGRAM_SOURCES="$WORK/programs"    # the other development programs
 PROGRAM_BUILD="$WORK/programs-build"
 TOOLCHAIN_PREFIX="$WORK/toolchain"
 TOOLCHAIN_IMAGES="$WORK/images"
+TOOLCHAIN_TOOLS="$WORK/tools"
 SYSROOT="$TOOLCHAIN_PREFIX/lib/rustlib/$TARGET/sysroot"
 STANDALONE_LLVM_BUILD="$WORK/llvm"
 STANDALONE_LLVM_BIN="$STANDALONE_LLVM_BUILD/bin"
@@ -187,7 +189,7 @@ run_motor_cargo() {
 }
 
 # --- provisioning: everything that needs sudo happens first --------------------
-PACKAGES=(git build-essential clang cmake ninja-build meson python3 \
+PACKAGES=(git build-essential nasm clang cmake ninja-build meson python3 \
 	zlib1g-dev libssl-dev pkg-config curl tar zstd xz-utils file perl)
 
 provision_host() {
@@ -222,7 +224,7 @@ provision_host() {
 
 require_host_build_tools() {
 	local tool missing=()
-	for tool in cmake ninja meson make python3 perl git curl xz readelf \
+	for tool in cmake ninja meson make python3 perl git curl xz readelf nasm \
 		"$MOTOR_STANDALONE_LLVM_C_COMPILER" "$MOTOR_STANDALONE_LLVM_CXX_COMPILER"; do
 		command -v "$tool" >/dev/null || missing+=("$tool")
 	done
@@ -793,7 +795,7 @@ main() {
 	log "stage 13/13: packaging the archives"
 	toolchain_generate_cross_wrappers "$SYSROOT" "$CLANG_MAJOR"
 	toolchain_package "$WORK/dist" "$TOOLCHAIN_NAME" "$TOOLCHAIN_IMAGES" "$TOOLCHAIN_PREFIX" \
-		"$WORK/motor-inputs-v1"
+		"$WORK/motor-inputs-v1" "$TOOLCHAIN_TOOLS"
 	"$TOOLCHAIN_ROOT/test-linux-portability.sh" \
 		"$WORK/dist/motor-toolchain-$TOOLCHAIN_NAME-x86_64-linux.tar.zst"
 	mv "$WORK/dist/"* "$out/"

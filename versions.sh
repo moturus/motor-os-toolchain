@@ -11,7 +11,7 @@
 # A repository may also be a local path; see "Changing the toolchain" in
 # README.md.
 
-MOTOR_TOOLCHAIN_RELEASE="1"
+MOTOR_TOOLCHAIN_RELEASE="2"
 
 # Build-only musl C/C++ SDK and the libraries used by the shipped LLVM tools.
 MOTOR_MUSL_SDK="x86-64--musl--stable-2025.08-1"
@@ -51,8 +51,9 @@ MOTOR_RIPGREP_BRANCH="master"
 MOTOR_TAR_REPOSITORY="https://github.com/moturus/motor-os-tar.git"
 MOTOR_TAR_BRANCH="master"
 
-# Sources of Lorry, mdbg, the Linux imager, the documentation site, and the
-# configuration defaults; --motor-os copies a local checkout instead.
+# Sources of Lorry, packager, mdbg, the Linux imager, kloader (with the
+# kernel), the documentation site, and the configuration defaults; --motor-os
+# copies a local checkout instead.
 MOTOR_OS_REPOSITORY="https://github.com/moturus/motor-os.git"
 MOTOR_OS_BRANCH="main"
 

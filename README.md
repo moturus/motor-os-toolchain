@@ -16,18 +16,21 @@ The toolchain consists of:
   libraries, `rust-src`, Clang and LLD with the LLVM tools Motor OS builds
   use, and the C/C++ cross sysroot (mlibc, libc++, libc++abi, libunwind,
   compiler-rt builtins, and the `moto-rt-cabi` shim) with its compiler
-  wrappers;
+  wrappers; its archive also carries standalone `tools/` binaries (`imager`,
+  host `lorry`, and the release PVH `kloader` ELF) at archive top level, which
+  `install.sh` does not install;
 - the native toolchain, which runs inside Motor OS: rustc, rustfmt,
   clippy-driver, rust-analyzer, Clang, LLD, and the LLVM tools, with their
-  launchers, headers, libraries, Rust sources, and configuration; Lorry, gix, jj,
-  mdbg, Helix, rlc, sed, Lua, QuickJS, Javy/Wasmi, Wasmtime, and the documentation
-  site, plus the Linux-host imager. Its archive also carries what the standard
-  Motor OS image takes from outside the Motor OS repository: mlibc's
-  configuration, ripgrep, tar, and zstd.
+  launchers, headers, libraries, Rust sources, and configuration; Lorry,
+  packager, gix, jj, mdbg, Helix, rlc, sed, Lua, QuickJS, Javy/Wasmi, Wasmtime,
+  and the documentation site, plus the Linux-host imager. Its archive also
+  carries what the standard Motor OS image takes from outside the Motor OS
+  repository: mlibc's configuration, ripgrep, tar, and zstd.
 
 The build recipes of all of these are in this repository. Motor OS supplies
-only sources: Lorry, mdbg, the imager, the documentation site, and the
-configuration defaults. The build clones it alongside the compiler sources;
+only sources: Lorry, packager, mdbg, the imager, kloader (with the kernel),
+the documentation site, and the configuration defaults. The build clones it
+alongside the compiler sources;
 `--motor-os PATH` copies the working tree of an existing Motor OS checkout
 instead, including its uncommitted changes. The other development programs
 come from repositories and upstream releases of their own. For a local jj port,
@@ -67,10 +70,10 @@ writes the two archives and a checksum file for each next to the checkout,
 and removes `build/`:
 
 ```text
-../motor-toolchain-x86_64-unknown-motor-1.101.0-x86_64-linux.tar.zst
-../motor-toolchain-x86_64-unknown-motor-1.101.0-x86_64-linux.tar.zst.sha256
-../motor-toolchain-x86_64-unknown-motor-1.101.0.tar.zst
-../motor-toolchain-x86_64-unknown-motor-1.101.0.tar.zst.sha256
+../motor-toolchain-x86_64-unknown-motor-1.101.0-2-x86_64-linux.tar.zst
+../motor-toolchain-x86_64-unknown-motor-1.101.0-2-x86_64-linux.tar.zst.sha256
+../motor-toolchain-x86_64-unknown-motor-1.101.0-2.tar.zst
+../motor-toolchain-x86_64-unknown-motor-1.101.0-2.tar.zst.sha256
 ```
 
 A build replaces earlier archives of the same name there. With this checkout
@@ -103,7 +106,7 @@ the tar dependency in the Motor OS packager's Cargo.lock.
 
 | Archive | Contents | Used by |
 |---|---|---|
-| `motor-toolchain-<name>-x86_64-linux.tar.zst` | `install.sh` and `toolchain/`, the Linux-host toolchain | Linux cross builds: the Motor OS repository, programs built beside it, third parties |
+| `motor-toolchain-<name>-x86_64-linux.tar.zst` | `install.sh`, `toolchain/` (the Linux-host toolchain), and `tools/` (`imager`, host `lorry`, and `kloader`, not installed by `install.sh`) | Linux cross builds: the Motor OS repository, programs built beside it, third parties |
 | `motor-toolchain-<name>.tar.zst` | `install.sh`, the native toolchain files in `images/`, and the build record `motor-inputs-v1` | the Motor OS imager on Linux, and a user of a running Motor OS VM |
 
 The host installer looks for rustup on `PATH`, then in `$CARGO_HOME/bin`
@@ -116,7 +119,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
 . "$HOME/.cargo/env"
 ```
 
-The examples below use release `x86_64-unknown-motor-1.101.0`; substitute
+The examples below use release `x86_64-unknown-motor-1.101.0-2`; substitute
 the name of the release you built throughout. On Linux, extraction with
 GNU tar requires `zstd` on `PATH`.
 
@@ -127,20 +130,20 @@ and install the Linux-host archive there:
 
 ```sh
 cd ..
-sha256sum -c motor-toolchain-x86_64-unknown-motor-1.101.0-x86_64-linux.tar.zst.sha256
-tar -xaf motor-toolchain-x86_64-unknown-motor-1.101.0-x86_64-linux.tar.zst
-motor-toolchain-x86_64-unknown-motor-1.101.0-x86_64-linux/install.sh
+sha256sum -c motor-toolchain-x86_64-unknown-motor-1.101.0-2-x86_64-linux.tar.zst.sha256
+tar -xaf motor-toolchain-x86_64-unknown-motor-1.101.0-2-x86_64-linux.tar.zst
+motor-toolchain-x86_64-unknown-motor-1.101.0-2-x86_64-linux/install.sh
 ```
 
 If you obtained the archives separately, start in the directory containing
 the Linux-host archive and its checksum file, and omit `cd ..`.
 
-`install.sh` copies the toolchain to
+`install.sh` copies `toolchain/` (and not `tools/`) to
 `~/.local/share/motor/toolchains/<name>`, or the directory given with
 `--prefix DIR`, replacing an earlier installation there, and runs
 `rustup toolchain link <name> <directory>`. The unpacked archive can be
 deleted afterwards. A `rust-toolchain.toml` with
-`channel = "x86_64-unknown-motor-1.101.0"` then selects it.
+`channel = "x86_64-unknown-motor-1.101.0-2"` then selects it.
 
 The installer links the same directory a second time under the target's name
 alone, `x86_64-unknown-motor`. That name always selects the Motor toolchain
@@ -150,7 +153,7 @@ the current toolchain name it in their `rust-toolchain.toml`: Motor OS and
 
 The native archive is a separate file on the Linux build host; installing
 the Linux-host archive does not transfer it into a VM. First copy
-`motor-toolchain-x86_64-unknown-motor-1.101.0.tar.zst` from the build output
+`motor-toolchain-x86_64-unknown-motor-1.101.0-2.tar.zst` from the build output
 directory into `/user/` in the Motor OS VM using your file-transfer setup.
 Then run the following commands inside the VM as Interactive. The native
 `install.sh` installs commands in `/user/bin/dev` and libraries in `/user/lib`:
@@ -158,8 +161,8 @@ Then run the following commands inside the VM as Interactive. The native
 ```sh
 mkdir /user/toolchain
 cd /user/toolchain
-tar -x -f /user/motor-toolchain-x86_64-unknown-motor-1.101.0.tar.zst
-motor-toolchain-x86_64-unknown-motor-1.101.0/install.sh
+tar -x -f /user/motor-toolchain-x86_64-unknown-motor-1.101.0-2.tar.zst
+motor-toolchain-x86_64-unknown-motor-1.101.0-2/install.sh
 ```
 
 Use an empty extraction directory; if `/user/toolchain` already exists,
@@ -284,14 +287,15 @@ Cargo cache directories. Only a build from a second checkout location,
 compared byte for byte, tests all of this.
 
 The builder unpacks the Linux archive in a fresh directory and checks the ELF
-interpreter and shared-library dependencies of the static tools. It also
-starts rust-analyzer and builds an offline Motor executable through the
-packaged linker using a procedural macro compiled for Linux. To run the same
-test on another host, copy the test script and the original release archive,
-then run:
+interpreter and shared-library dependencies of the static tools, including
+`tools/imager` and `tools/lorry`, and validates the stripped `tools/kloader`
+PVH ELF. It also starts rust-analyzer and builds an offline Motor executable
+through the packaged linker using a procedural macro compiled for Linux. To
+run the same test on another host, copy the test script and the original
+release archive, then run:
 
 ```sh
-./test-linux-portability.sh motor-toolchain-x86_64-unknown-motor-1.101.0-x86_64-linux.tar.zst
+./test-linux-portability.sh motor-toolchain-x86_64-unknown-motor-1.101.0-2-x86_64-linux.tar.zst
 ```
 
 The test also accepts an installed toolchain directory. It requires Bash,
@@ -302,7 +306,7 @@ The host toolchain is a rustup toolchain directory, laid out the way Rust
 lays out its own:
 
 ```text
-x86_64-unknown-motor-1.101.0/
+x86_64-unknown-motor-1.101.0-2/
   bin/                                          rustc, rustdoc, cargo, cargo-clippy,
                                                 clippy-driver, rustfmt, cargo-fmt,
                                                 rust-analyzer
@@ -310,7 +314,7 @@ x86_64-unknown-motor-1.101.0/
   libexec/motor-zstd                            release archive encoder
   etc/, share/                                  Cargo's shell completions, manual pages
   lib/rustlib/x86_64-unknown-linux-gnu/lib/     host std
-  lib/rustlib/x86_64-unknown-linux-musl/lib/    static Linux imager and encoder target
+  lib/rustlib/x86_64-unknown-linux-musl/lib/    static Linux imager, Lorry, and encoder target
   lib/rustlib/x86_64-unknown-linux-gnu/bin/     rust-lld, rust-objcopy, clang, ld.lld,
                                                 llvm-ar, llvm-ranlib, llvm-nm,
                                                 llvm-objcopy, llvm-strip, llvm-readelf

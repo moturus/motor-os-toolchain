@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# The development programs of the native toolchain, built with the new
-# Linux-host toolchain and staged as overlays: Lorry, packager, mdbg, the Linux imager,
-# the documentation site, and the configuration defaults from Motor OS; gix,
-# jj, Helix, rlc, and sed from their repositories; Lua and QuickJS-NG from
-# upstream releases. Javy and Wasmtime are in toolchain-wasm.sh. ripgrep, tar,
-# and zstd are built here too: they are programs of the standard image, which
-# Motor OS takes from their overlays as it takes mlibc's configuration.
+# The development programs of the native toolchain and the standalone tools
+# shipped under tools/ in the Linux archive, built with the new Linux-host
+# toolchain: Lorry, packager, mdbg, the Linux imager, kloader (with the release
+# kernel embedded), the documentation site, and the configuration defaults from
+# Motor OS; gix, jj, Helix, rlc, and sed from their repositories; Lua and
+# QuickJS-NG from upstream releases. Javy and Wasmtime are in toolchain-wasm.sh.
+# ripgrep, tar, and zstd are built here too: they are programs of the standard
+# image, which Motor OS takes from their overlays as it takes mlibc's
+# configuration.
 #
 # Everything is fetched into and built under the build directory. Motor OS
 # only supplies sources: nothing here runs its build scripts or writes into
@@ -186,6 +188,90 @@ toolchain_build_motor_programs() {
 	MOTOR_IMAGER_TARGET="$imager_target" bash "$TOOLCHAIN_ROOT/lib/toolchain-motor-inputs.sh" "$MOTOR_SOURCE" "$build" release \
 		"$WORK/motor-inputs-v1" "$overlay/user/bin/dev/"{lorry,packager,mdbg} \
 		"$overlay/user/lib/imager/imager")
+}
+
+# Validate the release kloader ELF the same way Motor OS's build and host test
+# do: stripped, within the size bound that catches merged segments, and
+# embedding the stripped kernel byte for byte.
+toolchain_validate_kloader_elf() (
+	set -euo pipefail
+	local kloader="$1" kernel="$2" readelf="$HOST_LLVM_TOOLS/llvm-readelf"
+	local objcopy="$HOST_LLVM_TOOLS/llvm-objcopy" extracted
+	[ -x "$kloader" ] || { toolchain_die "kloader was not built: $kloader"; exit 1; }
+	if [ "$(stat -c %s "$kloader")" -ge $((4 << 20)) ]; then
+		toolchain_die "kloader ELF is over 4 MiB: .kernel_image shares a segment: $kloader"
+		exit 1
+	fi
+	if "$readelf" -SW "$kloader" | awk '
+		/[[:space:]]\.(debug_[^[:space:]]*|symtab|strtab)[[:space:]]/ { found = 1 }
+		END { exit !found }
+	'; then
+		toolchain_die "staged kloader still contains debug information or symbols: $kloader"
+		exit 1
+	fi
+	extracted="$(mktemp "$WORK/kloader-kernel.XXXXXX")"
+	trap 'rm -f "$extracted"' EXIT
+	"$objcopy" -O binary --only-section=.kernel_image "$kloader" "$extracted"
+	cmp -s "$kernel" "$extracted" || {
+		toolchain_die "kloader .kernel_image does not match the built kernel"
+		exit 1
+	}
+)
+
+# Standalone binaries packaged under tools/ at the top level of the Linux
+# archive (not installed by install.sh): static Linux imager and Lorry, and the
+# release PVH kloader ELF with the release Motor OS kernel embedded.
+toolchain_build_host_tools() {
+	local build="$PROGRAM_BUILD" tools="$TOOLCHAIN_TOOLS"
+	local musl=x86_64-unknown-linux-musl
+	local kernel_bin="$build/kernel-bin" kloader_bin="$build/kloader-as"
+	toolchain_log "building Linux archive tools (imager, host Lorry, and kloader)"
+	mkdir -p "$tools" "$kernel_bin" "$kloader_bin"
+
+	# Reuse the static Linux imager already built for the native archive.
+	install -m 755 "$TOOLCHAIN_IMAGES/motor/user/lib/imager/imager" "$tools/imager"
+
+	# Static Linux-host Lorry, matching the musl build used for imager and motor-zstd.
+	(toolchain_trim_cargo_paths &&
+		CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="$HOST_LLVM_TOOLS/ld.lld" \
+		toolchain_standalone_cargo src/bin/lorry build --locked --release --target "$musl" \
+			--target-dir "$build/lorry-host" --config 'profile.release.trim-paths="all"' --bin lorry)
+	toolchain_install_program "$build/lorry-host/$musl/release/lorry" "$tools/lorry"
+
+	# Release Motor OS kernel, embedded into kloader's .kernel_image section.
+	# Mirror src/sys/kernel/build.sh --release while keeping paths reproducible
+	# across checkout locations and stripping with the toolchain's llvm-strip.
+	(toolchain_trim_cargo_paths &&
+		toolchain_standalone_cargo src/sys/kernel build --locked --release --no-default-features \
+			--target /proc/self/fd/8/src/sys/kernel/kernel.json -Zjson-target-spec \
+			-Zbuild-std=core,alloc -Zbuild-std-features=compiler-builtins-mem \
+			--target-dir "$build/kernel" \
+			--config 'profile.release.trim-paths="all"' \
+			--config 'profile.release.rustflags=["-Cforce-frame-pointers=yes"]')
+	toolchain_install_program "$build/kernel/kernel/release/kernel" "$kernel_bin/kernel"
+
+	# Assemble bootup_bsp.s with the toolchain's pinned Clang instead of the
+	# build host's GNU as, so kloader does not depend on host binutils.
+	{
+		printf '#!/bin/sh\nexec '
+		printf '%q ' "$HOST_LLVM_TOOLS/clang" --no-default-config \
+			--target=x86_64-unknown-none-elf -x assembler -c
+		printf '"$@"\n'
+	} > "$kloader_bin/as"
+	chmod 755 "$kloader_bin/as"
+
+	# Release PVH kloader ELF. Expose the stripped kernel through a fixed fd
+	# path so env!("MOTO_KERNEL_ELF") does not depend on the build directory.
+	(toolchain_trim_cargo_paths &&
+		PATH="$kloader_bin:$PATH" \
+		MOTO_KERNEL_ELF=/proc/self/fd/9/kernel \
+		toolchain_standalone_cargo src/boot/x64.kloader build --locked --release --no-default-features \
+			--target /proc/self/fd/8/src/boot/x64.kloader/kloader.json -Zjson-target-spec \
+			-Zbuild-std=core -Zbuild-std-features=compiler-builtins-mem \
+			--target-dir "$build/kloader" \
+			--config 'profile.release.trim-paths="all"') 9<"$kernel_bin"
+	toolchain_install_program "$build/kloader/kloader/release/kloader" "$tools/kloader"
+	toolchain_validate_kloader_elf "$tools/kloader" "$kernel_bin/kernel"
 }
 
 # Motor OS's launchers, documentation site, and configuration defaults.
@@ -386,6 +472,7 @@ toolchain_build_quickjs() {
 toolchain_build_programs() (
 	export PATH="$TOOLCHAIN_PREFIX/bin:$PATH" RUSTUP_TOOLCHAIN="$TOOLCHAIN_PREFIX"
 	toolchain_build_motor_programs
+	toolchain_build_host_tools
 	toolchain_stage_motor_files
 	toolchain_build_gix
 	toolchain_build_jj

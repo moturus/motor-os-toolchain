@@ -18,6 +18,50 @@ check_static_executable() {
 	fi
 }
 
+check_kloader_elf() {
+	local binary="$1" elf sections
+	[ -f "$binary" ] && [ -x "$binary" ] || { echo "missing kloader ELF: $binary" >&2; return 1; }
+	if [ "$(stat -c %s "$binary")" -ge $((4 << 20)) ]; then
+		echo "kloader ELF exceeds 4 MiB: $binary" >&2
+		return 1
+	fi
+	elf="$(LC_ALL=C readelf -Whld "$binary")" || return
+	if ! awk '
+		/Class:.*ELF64/ { elf64 = 1 }
+		/Data:.*little endian/ { little = 1 }
+		/Machine:.*X86-64/ { x86 = 1 }
+		/Type:.*(EXEC|DYN)/ { executable = 1 }
+		$1 == "LOAD" { load = 1 }
+		$1 == "INTERP" || $2 == "(NEEDED)" { dynamic = 1; print > "/dev/stderr" }
+		END { exit !(elf64 && little && x86 && executable && load && !dynamic) }
+	' <<< "$elf"; then
+		echo "expected a static x86-64 PVH ELF for kloader: $binary" >&2
+		return 1
+	fi
+	sections="$(LC_ALL=C readelf -SW "$binary")" || return
+	if ! awk '
+		{ sub(/^.*\] +/, "") }
+		$1 == ".kernel_image" && $5 !~ /^0+$/ { kernel = 1 }
+		$1 ~ /^\.(debug_.*|symtab|strtab)$/ { unstripped = 1 }
+		END { exit !(kernel && !unstripped) }
+	' <<< "$sections"; then
+		echo "expected a stripped kloader ELF with a non-empty .kernel_image section: $binary" >&2
+		return 1
+	fi
+}
+
+archive_expects_tools() {
+	case "$1" in
+		motor-toolchain-x86_64-unknown-motor-1.99.1-x86_64-linux|\
+		motor-toolchain-x86_64-unknown-motor-1.99.1-*-x86_64-linux|\
+		motor-toolchain-x86_64-unknown-motor-1.100.*-x86_64-linux|\
+		motor-toolchain-x86_64-unknown-motor-1.101.0-x86_64-linux|\
+		motor-toolchain-x86_64-unknown-motor-1.101.0-dev-x86_64-linux)
+			return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
 compile_motor_probe() (
 	local prefix="$1" work="$2" target=x86_64-unknown-motor
 	mkdir -p "$work/src" "$work/answer/src"
@@ -67,7 +111,7 @@ EOF
 
 main() (
 	[ "$#" = 1 ] || { echo "usage: $0 LINUX_ARCHIVE_OR_TOOLCHAIN_PREFIX" >&2; exit 2; }
-	local input scratch prefix tool path
+	local input scratch prefix tool path package_root= package_name=
 	input="$(realpath -e "$1")"
 	scratch="$(mktemp -d)"
 	trap 'rm -rf "$scratch"' EXIT
@@ -81,6 +125,8 @@ main() (
 			echo "expected one toolchain directory in $input" >&2; exit 1;
 		}
 		prefix="${prefixes[0]}"
+		package_root="${prefix%/toolchain}"
+		package_name="${package_root##*/}"
 	fi
 	check_static_executable "$prefix/bin/cargo"
 	if [ -d "$prefix/lib/rustlib/x86_64-unknown-linux-musl" ]; then
@@ -92,6 +138,14 @@ main() (
 		check_static_executable "$prefix/libexec/motor-zstd"
 		printf 'Motor archive encoder\n' > "$scratch/input"
 		"$prefix/libexec/motor-zstd" -3 -c < "$scratch/input" | zstd -dc | cmp - "$scratch/input"
+	fi
+	if [ -n "$package_root" ] && { [ -d "$package_root/tools" ] || archive_expects_tools "$package_name"; }; then
+		[ -d "$package_root/tools" ] || { echo "missing tools/ directory in $input" >&2; exit 1; }
+		for tool in imager lorry; do
+			check_static_executable "$package_root/tools/$tool"
+			"$package_root/tools/$tool" --help > /dev/null
+		done
+		check_kloader_elf "$package_root/tools/kloader"
 	fi
 	for tool in rust-lld clang llvm-ar llvm-ranlib llvm-nm llvm-objcopy llvm-strip llvm-readelf rust-objcopy; do
 		check_static_executable "$prefix/lib/rustlib/x86_64-unknown-linux-gnu/bin/$tool"

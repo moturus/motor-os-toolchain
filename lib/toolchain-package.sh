@@ -193,17 +193,53 @@ toolchain_validate_images() (
 	toolchain_check_compiled_paths "$images"
 )
 
+toolchain_requires_host_tools() {
+	case "${1%-dev}" in
+		''|x86_64-unknown-motor-1.99.1|x86_64-unknown-motor-1.99.1-*|\
+		x86_64-unknown-motor-1.100.*|x86_64-unknown-motor-1.101.0)
+			return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
+toolchain_validate_host_tools() (
+	set -euo pipefail
+	local tools="$1" path tool
+	[ -d "$tools" ] && [ ! -L "$tools" ] || {
+		echo "toolchain: missing host tools directory: $tools" >&2; exit 1;
+	}
+	find "$tools" -mindepth 1 -print0 | while IFS= read -r -d '' path; do
+		[[ "$path" != *$'\n'* ]] && [ ! -L "$path" ] && [ -f "$path" ] || {
+			echo "toolchain: unsupported host tool member: $path" >&2; exit 1;
+		}
+	done
+	for tool in imager lorry kloader; do
+		[ -f "$tools/$tool" ] && [ -x "$tools/$tool" ] || {
+			echo "toolchain: missing host tool: $tool" >&2; exit 1;
+		}
+	done
+	toolchain_check_compiled_paths "$tools"
+)
+
 # Explicit inputs let the main repository repackage a release with its own
 # payloads, without a compiler build or writes to the release directory.
 # PREFIX adds the host archive. INPUTS is the optional native build record.
-# Both input trees are disposable and are consumed after validation.
+# TOOLS adds the top-level tools/ directory (imager, host lorry, kloader) to
+# the Linux archive; install.sh installs toolchain/ alone.
+# The input trees are disposable and are consumed after validation.
 toolchain_package() (
 	set -euo pipefail
-	local out="$1" name="$2" images="$3" prefix="${4:-}" inputs="${5:-}" stage package tree encoder
+	local out="$1" name="$2" images="$3" prefix="${4:-}" inputs="${5:-}" tools="${6:-}" stage package tree encoder
 	local -a roots=("${TOOLCHAIN_ROOT:-}" "${WORK:-}" "${MOTOR_SOURCE:-}" "${MOTOR_CHECKOUT:-}" "${JJ_CHECKOUT:-}" "${JAVY_CHECKOUT:-}")
 	[[ "$name" =~ ^x86_64-unknown-motor-[0-9][0-9A-Za-z.-]*$ ]] || {
 		echo "toolchain: invalid release name: $name" >&2; exit 1;
 	}
+	if [ -n "$tools" ] && [ -z "$prefix" ]; then
+		echo 'toolchain: host tools require a host prefix' >&2; exit 1
+	fi
+	if [ -n "$prefix" ] && [ -z "$tools" ] && toolchain_requires_host_tools "$name"; then
+		echo "toolchain: missing host tools directory for $name" >&2; exit 1
+	fi
 	toolchain_require_gnu_tar
 	images="$(realpath "$images")"
 	toolchain_validate_images "$images" "$name"
@@ -214,6 +250,10 @@ toolchain_package() (
 		[ ! -e "$prefix/lib/rustlib/x86_64-unknown-motor/sysroot/devtools" ] || {
 			echo 'toolchain: obsolete cross-sysroot layout' >&2; exit 1;
 		}
+	fi
+	if [ -n "$tools" ]; then
+		tools="$(realpath "$tools")"
+		toolchain_validate_host_tools "$tools"
 	fi
 	mkdir -p "$out"
 	out="$(realpath "$out")"
@@ -234,9 +274,10 @@ toolchain_package() (
 			encoder="$stage/encoder/x86_64-unknown-linux-gnu/release/zstd"
 		fi
 	fi
-	roots+=("$images" "$prefix")
+	roots+=("$images" "$prefix" "$tools")
 	toolchain_check_host_paths "$images" "${roots[@]}" || return
 	[ -z "$prefix" ] || toolchain_check_host_paths "$prefix" "${roots[@]}" || return
+	[ -z "$tools" ] || toolchain_check_host_paths "$tools" "${roots[@]}" || return
 	mkdir "$stage/$package"
 	toolchain_render_native_install "$name" > "$stage/$package/install.sh"
 	chmod 0755 "$stage/$package/install.sh"
@@ -254,7 +295,10 @@ toolchain_package() (
 		toolchain_check_host_paths "$tree" "${roots[@]}" || return
 	done
 	mv "$images" "$stage/$package/images"
-	if [ -n "$prefix" ]; then mv "$prefix" "$stage/$package-x86_64-linux/toolchain"; fi
+	if [ -n "$prefix" ]; then
+		mv "$prefix" "$stage/$package-x86_64-linux/toolchain"
+		if [ -n "$tools" ]; then mv "$tools" "$stage/$package-x86_64-linux/tools"; fi
+	fi
 	for package in "$stage"/motor-toolchain-*; do
 		package="${package##*/}"
 		printf 'toolchain: writing archive %s\n' "$out/$package.tar.zst" >&2
@@ -268,8 +312,8 @@ toolchain_package() (
 
 # The same entry point is used by make toolchain-archive.
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
-	if [ "$#" -lt 3 ] || [ "$#" -gt 5 ]; then
-		echo "usage: $0 OUTPUT NAME IMAGES [HOST_PREFIX [MOTOR_INPUTS]]" >&2
+	if [ "$#" -lt 3 ] || [ "$#" -gt 6 ]; then
+		echo "usage: $0 OUTPUT NAME IMAGES [HOST_PREFIX [MOTOR_INPUTS [HOST_TOOLS]]]" >&2
 		exit 2
 	fi
 	toolchain_package "$@"

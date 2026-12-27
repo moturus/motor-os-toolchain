@@ -4,10 +4,10 @@
 moturus forks of Rust (with its LLVM and Cargo gitlinks) and mlibc, and
 packages it as two archives. A release is named like Rust's own toolchains,
 by the target and the Rust version it is based on:
-`x86_64-unknown-motor-1.100.1`. That name is what rustup and the Motor OS
-checkout know it by. A beta is `x86_64-unknown-motor-1.100.0-beta`; a third
+`x86_64-unknown-motor-1.101.0`. That name is what rustup and the Motor OS
+checkout know it by. A beta is `x86_64-unknown-motor-1.101.0-beta`; a third
 release of the same Rust version, after a Motor-side change, is
-`x86_64-unknown-motor-1.100.1-3`. A published release never changes.
+`x86_64-unknown-motor-1.101.0-3`. A published release never changes.
 
 The toolchain consists of:
 
@@ -67,10 +67,10 @@ writes the two archives and a checksum file for each next to the checkout,
 and removes `build/`:
 
 ```text
-../motor-toolchain-x86_64-unknown-motor-1.100.1-x86_64-linux.tar.zst
-../motor-toolchain-x86_64-unknown-motor-1.100.1-x86_64-linux.tar.zst.sha256
-../motor-toolchain-x86_64-unknown-motor-1.100.1.tar.zst
-../motor-toolchain-x86_64-unknown-motor-1.100.1.tar.zst.sha256
+../motor-toolchain-x86_64-unknown-motor-1.101.0-x86_64-linux.tar.zst
+../motor-toolchain-x86_64-unknown-motor-1.101.0-x86_64-linux.tar.zst.sha256
+../motor-toolchain-x86_64-unknown-motor-1.101.0.tar.zst
+../motor-toolchain-x86_64-unknown-motor-1.101.0.tar.zst.sha256
 ```
 
 A build replaces earlier archives of the same name there. With this checkout
@@ -116,7 +116,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
 . "$HOME/.cargo/env"
 ```
 
-The examples below use release `x86_64-unknown-motor-1.100.1`; substitute
+The examples below use release `x86_64-unknown-motor-1.101.0`; substitute
 the name of the release you built throughout. On Linux, extraction with
 GNU tar requires `zstd` on `PATH`.
 
@@ -127,9 +127,9 @@ and install the Linux-host archive there:
 
 ```sh
 cd ..
-sha256sum -c motor-toolchain-x86_64-unknown-motor-1.100.1-x86_64-linux.tar.zst.sha256
-tar -xaf motor-toolchain-x86_64-unknown-motor-1.100.1-x86_64-linux.tar.zst
-motor-toolchain-x86_64-unknown-motor-1.100.1-x86_64-linux/install.sh
+sha256sum -c motor-toolchain-x86_64-unknown-motor-1.101.0-x86_64-linux.tar.zst.sha256
+tar -xaf motor-toolchain-x86_64-unknown-motor-1.101.0-x86_64-linux.tar.zst
+motor-toolchain-x86_64-unknown-motor-1.101.0-x86_64-linux/install.sh
 ```
 
 If you obtained the archives separately, start in the directory containing
@@ -140,7 +140,7 @@ the Linux-host archive and its checksum file, and omit `cd ..`.
 `--prefix DIR`, replacing an earlier installation there, and runs
 `rustup toolchain link <name> <directory>`. The unpacked archive can be
 deleted afterwards. A `rust-toolchain.toml` with
-`channel = "x86_64-unknown-motor-1.100.1"` then selects it.
+`channel = "x86_64-unknown-motor-1.101.0"` then selects it.
 
 The installer links the same directory a second time under the target's name
 alone, `x86_64-unknown-motor`. That name always selects the Motor toolchain
@@ -150,7 +150,7 @@ the current toolchain name it in their `rust-toolchain.toml`: Motor OS and
 
 The native archive is a separate file on the Linux build host; installing
 the Linux-host archive does not transfer it into a VM. First copy
-`motor-toolchain-x86_64-unknown-motor-1.100.1.tar.zst` from the build output
+`motor-toolchain-x86_64-unknown-motor-1.101.0.tar.zst` from the build output
 directory into `/user/` in the Motor OS VM using your file-transfer setup.
 Then run the following commands inside the VM as Interactive. The native
 `install.sh` installs commands in `/user/bin/dev` and libraries in `/user/lib`:
@@ -158,8 +158,8 @@ Then run the following commands inside the VM as Interactive. The native
 ```sh
 mkdir /user/toolchain
 cd /user/toolchain
-tar -x -f /user/motor-toolchain-x86_64-unknown-motor-1.100.1.tar.zst
-motor-toolchain-x86_64-unknown-motor-1.100.1/install.sh
+tar -x -f /user/motor-toolchain-x86_64-unknown-motor-1.101.0.tar.zst
+motor-toolchain-x86_64-unknown-motor-1.101.0/install.sh
 ```
 
 Use an empty extraction directory; if `/user/toolchain` already exists,
@@ -291,7 +291,7 @@ test on another host, copy the test script and the original release archive,
 then run:
 
 ```sh
-./test-linux-portability.sh motor-toolchain-x86_64-unknown-motor-1.100.1-x86_64-linux.tar.zst
+./test-linux-portability.sh motor-toolchain-x86_64-unknown-motor-1.101.0-x86_64-linux.tar.zst
 ```
 
 The test also accepts an installed toolchain directory. It requires Bash,
@@ -302,7 +302,7 @@ The host toolchain is a rustup toolchain directory, laid out the way Rust
 lays out its own:
 
 ```text
-x86_64-unknown-motor-1.100.1/
+x86_64-unknown-motor-1.101.0/
   bin/                                          rustc, rustdoc, cargo, cargo-clippy,
                                                 clippy-driver, rustfmt, cargo-fmt,
                                                 rust-analyzer
@@ -432,13 +432,22 @@ A build takes the heads of the branches that `versions.sh` names:
 4. Run `./build-toolchain.sh`, and run the Motor OS gates with the result.
 5. Commit `versions.sh`.
 
-A repository in `versions.sh` may be a local path, so unpublished work builds
-the same way: commit it to a branch of a local checkout of the fork, point
-the repository and the branch at it, and build with `--dev`, which names the
-result `<name>-dev`. For LLVM, the Rust branch's `src/llvm-project` gitlink
-names the commit and `MOTOR_LLVM_REPOSITORY` the repository it is fetched
-from. Local builds are packaged like releases and can be installed and used
-by the Motor OS build the same way; they are not published.
+For a local build with uncommitted changes in the compiler forks, run
+
+```sh
+./build-toolchain.sh --dev --install --rust ../rust --llvm ../llvm-project --motor-os ../motor-os
+```
+
+Each override copies the working tree, including untracked source files and
+excluding ignored build outputs. The compiler revisions identify the base
+commits. Rust's checked-out commit still selects Cargo and the other
+submodules. Omit `--llvm` to use its `src/llvm-project` gitlink, or omit
+`--rust` to use the configured Rust branch. The builder applies its own
+jobserver and rust-analyzer patches to the copy.
+
+A repository in `versions.sh` can also be a local path to a committed
+branch. The `--dev` flag names the result `<name>-dev`. Local builds use the
+same archives and installation process as releases.
 
 ## The Motor runtime crates
 
@@ -452,13 +461,13 @@ The compiler references are:
 
 | Repository | File | Reference |
 |---|---|---|
-| `moturus/rust` | `library/std/Cargo.toml` | `[target.'cfg(target_os = "motor")'.dependencies]` `moto-rt = { version = "0.17.9", features = ['rustc-dep-of-std'], public = true }` |
+| `moturus/rust` | `library/std/Cargo.toml` | `[target.'cfg(target_os = "motor")'.dependencies]` `moto-rt = { version = "0.17", features = ['rustc-dep-of-std'], public = true }` |
 | `moturus/rust` | `library/Cargo.toml`, `[patch.crates-io]` | no Motor entry; this is where a local `moto-rt` goes for std |
-| `moturus/rust` | `library/Cargo.lock` | `moto-rt 0.17.9` from the registry, a dependency of `std` |
+| `moturus/rust` | `library/Cargo.lock` | `moto-rt 0.17.10` from the registry, a dependency of `std` |
 | `moturus/rust` | `Cargo.toml` (root), `[patch.crates-io]` | `ctrlc = { git = "https://github.com/moturus/rust-ctrlc.git", branch = "motor-os-rustc" }`, plus the `libc`, `libloading`, and `stacker` forks, which do not use the runtime crates |
 | `moturus/rust-ctrlc` | `Cargo.toml` | `[target.'cfg(target_os = "motor")'.dependencies]` `moto-rt = "0.17"` |
-| `moturus/rust` | `Cargo.lock` (root) | `moto-rt 0.17.9` from the registry, a dependency of `ctrlc` |
-| `moturus/mlibc` | `sysdeps/motor/moto-rt-cabi/Cargo.toml` | `moto-rt = { version = "0.17.9", features = ["libc"] }`, `moto-sys = "0.3.2"` |
+| `moturus/rust` | `Cargo.lock` (root) | `moto-rt 0.17.10` from the registry, a dependency of `ctrlc` |
+| `moturus/mlibc` | `sysdeps/motor/moto-rt-cabi/Cargo.toml` | `moto-rt = { version = "0.17.9", features = ["libc"] }`, `moto-sys = "0.5"` |
 | `moturus/mlibc` | `sysdeps/motor/moto-rt-cabi/Cargo.lock` | both from the registry; the build runs `cargo fetch --locked`, then builds `--locked --offline` |
 | `moturus/mlibc` | `sysdeps/motor/moto-rt-cabi/moto_rt.h` | `#define MOTO_RT_VERSION 17u`; the crate's `build.rs` asserts it equals `moto_rt::RT_VERSION` of the `moto-rt` actually selected |
 | this repository | `versions.sh` | `MOTOR_MLIBC_BRANCH` selects the shim source; only shim changes committed to that branch are built |
@@ -469,16 +478,16 @@ references from crates.io, and the Motor OS build uses the toolchain to build
 whatever is in its repository; `rt.vdso` checks compatibility at runtime.
 
 The supported way to change the runtime is to publish `moto-rt` (and
-`moto-sys` if it changed), select the new versions in the manifests above,
-refresh the lockfiles, and push the fork branches. Building against a Motor
-OS checkout's `src/sys/lib/moto-rt` and `moto-sys` before publishing is a
-local build. In the TOML examples below, replace `/absolute/path/to/motor-os`
-with the checkout's actual absolute path. Cargo does not expand shell
-variables such as `$MOTOR` in TOML paths.
+`moto-sys` if it changed), refresh the lockfiles, and push the fork branches.
+Keep manifest requirements that already admit the published versions.
+Building against a Motor OS checkout's `src/sys/lib/moto-rt` and `moto-sys`
+before publishing is a local build. In the TOML examples below, replace
+`/absolute/path/to/motor-os` with the checkout's actual absolute path.
+Cargo does not expand shell variables such as `$MOTOR` in TOML paths.
 
 1. Rust fork, `library/Cargo.toml`, under `[patch.crates-io]`:
    `moto-rt = { path = "/absolute/path/to/motor-os/src/sys/lib/moto-rt" }`.
-   If the local version is outside `0.17.9`'s requirement, also bump the version in
+   If the local version is outside `0.17`'s requirement, also bump the version in
    `library/std/Cargo.toml`, or Cargo reports the patch as unused.
 2. Rust fork, root `Cargo.toml`: the same line under its `[patch.crates-io]`,
    for `ctrlc`'s `moto-rt` (`"0.17"`; update that fork's requirement if the

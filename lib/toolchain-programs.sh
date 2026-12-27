@@ -158,7 +158,7 @@ toolchain_build_motor_programs() {
 	if [ -f "$TOOLCHAIN_PREFIX/lib/rustlib/$musl/lib/self-contained/libc.a" ]; then
 		CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="$HOST_LLVM_TOOLS/ld.lld" \
 			toolchain_standalone_cargo src/imager build --locked --release --target "$musl" --target-dir "$build/imager" \
-				-Ztrim-paths --config 'profile.release.trim-paths="all"' --bin imager
+				--config 'profile.release.trim-paths="all"' --bin imager
 		imager_target="$musl"
 	else
 		# Standalone packaging tests can select an earlier installed toolchain.
@@ -322,7 +322,7 @@ toolchain_build_tar() {
 	done
 	(cd "$PROGRAM_SOURCES/tar" && CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="$HOST_LLVM_TOOLS/ld.lld" \
 		cargo build --locked --release --target "$musl" --target-dir "$target" --bin zstd \
-			-Ztrim-paths --config 'profile.release.trim-paths="all"')
+			--config 'profile.release.trim-paths="all"')
 	toolchain_install_program "$target/$musl/release/zstd" "$TOOLCHAIN_PREFIX/libexec/motor-zstd"
 }
 
